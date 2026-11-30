@@ -32,14 +32,11 @@ public:
   NOINLINE void sieve();
 private:
   uint64_t low_ = 0;
-  /// Count lookup tables for prime k-tuplets
-  Vector<uint8_t> kCounts_[6];
   Vector<char> charBuffer_;
   counts_t& counts_;
   /// Reference to the associated PrimeSieve object
   PrimeSieve& ps_;
   MemoryPool memoryPool_;
-  void initCounts();
   void countkTuplets();
   void printPrimes();
   void printkTuplets();

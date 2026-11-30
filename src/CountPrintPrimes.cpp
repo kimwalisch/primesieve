@@ -20,6 +20,7 @@
 #include <primesieve/forward.hpp>
 #include <primesieve/macros.hpp>
 #include <primesieve/pmath.hpp>
+#include <primesieve/popcnt.hpp>
 #include <primesieve/util.hpp>
 
 #include <stdint.h>
@@ -30,7 +31,7 @@ using namespace primesieve;
 
 namespace {
 
-const uint64_t bitmasks[6][5] =
+constexpr uint64_t bitmasks[6][5] =
 {
   { ~0ull },                         // Prime numbers, unused
   { 0x06, 0x18, 0xc0, ~0ull },       // Twin primes: b00000110, b00011000, b11000000
@@ -39,6 +40,42 @@ const uint64_t bitmasks[6][5] =
   { 0x1f, 0x3e, ~0ull },             // Prime quintuplets: b00011111, b00111110
   { 0x3f, ~0ull }                    // Prime sextuplets: b00111111
 };
+
+constexpr uint64_t tupleStarts(int size)
+{
+  uint64_t starts = 0;
+  for (const uint64_t* mask = bitmasks[size - 1]; *mask != ~0ull; mask++)
+    starts |= *mask & -*mask;
+  return starts;
+}
+
+/// Count runs of adjacent set bits at the allowed starting positions.
+/// Repeating the byte mask keeps runs from crossing byte boundaries.
+template <int Size>
+uint64_t countRuns(const Vector<uint64_t>& sieve)
+{
+  constexpr uint64_t mask = tupleStarts(Size) * 0x0101010101010101;
+  const uint64_t* words = sieve.data();
+  uint64_t count = 0;
+
+  for (std::size_t i = 0; i < sieve.size(); i++)
+  {
+    uint64_t bits = words[i];
+    uint64_t pairs = bits & (bits >> 1);
+    uint64_t runs = pairs;
+    if (Size == 3)
+      runs &= bits >> 2;
+    if (Size >= 4)
+      runs &= pairs >> 2;
+    if (Size == 5)
+      runs &= bits >> 4;
+    if (Size == 6)
+      runs &= pairs >> 4;
+    count += popcnt64(runs & mask);
+  }
+
+  return count;
+}
 
 } // namespace
 
@@ -103,31 +140,6 @@ CountPrintPrimes::CountPrintPrimes(PrimeSieve& ps) :
   start = std::max<uint64_t>(start, 7);
 
   Erat::init(start, stop, sieveSize, memoryPool_);
-
-  if (ps_.isCountkTuplets())
-    initCounts();
-}
-
-/// Initialize the lookup tables to count the number
-/// of twins, triplets, ... per byte
-///
-void CountPrintPrimes::initCounts()
-{
-  for (unsigned i = 1; i < counts_.size(); i++)
-  {
-    if (ps_.isCount(i))
-    {
-      kCounts_[i].resize(256);
-
-      for (uint64_t j = 0; j < 256; j++)
-      {
-        kCounts_[i][j] = 0;
-        for (auto* b = bitmasks[i]; *b <= j; b++)
-          if ((j & *b) == *b)
-            kCounts_[i][j]++;
-      }
-    }
-  }
 }
 
 void CountPrintPrimes::sieve()
@@ -161,26 +173,16 @@ void CountPrintPrimes::sieve()
 
 void CountPrintPrimes::countkTuplets()
 {
-  // i = 1 twins, i = 2 triplets, ...
-  for (unsigned i = 1; i < counts_.size(); i++)
-  {
-    if (ps_.isCount(i))
-    {
-      const uint8_t* sieve = (const uint8_t*) sieve_.data();
-      std::size_t sieveBytes = sieve_.size() * sizeof(uint64_t);
-      uint64_t sum = 0;
-
-      for (std::size_t j = 0; j < sieveBytes; j += 4)
-      {
-        sum += kCounts_[i][sieve[j+0]];
-        sum += kCounts_[i][sieve[j+1]];
-        sum += kCounts_[i][sieve[j+2]];
-        sum += kCounts_[i][sieve[j+3]];
-      }
-
-      counts_[i] += sum;
-    }
-  }
+  if (ps_.isCount(1))
+    counts_[1] += countRuns<2>(sieve_);
+  if (ps_.isCount(2))
+    counts_[2] += countRuns<3>(sieve_);
+  if (ps_.isCount(3))
+    counts_[3] += countRuns<4>(sieve_);
+  if (ps_.isCount(4))
+    counts_[4] += countRuns<5>(sieve_);
+  if (ps_.isCount(5))
+    counts_[5] += countRuns<6>(sieve_);
 }
 
 /// Print primes to stdout
@@ -225,6 +227,32 @@ void CountPrintPrimes::printkTuplets()
 
   while (!ps_.isPrint(i))
     i++;
+
+  if (i == 1)
+  {
+    constexpr uint64_t twinStarts = tupleStarts(2) * 0x0101010101010101;
+
+    for (std::size_t j = 0; j < sieve_.size(); j++, low += 8 * 30)
+    {
+      uint64_t bits = to_littleendian(sieve_[j]);
+      uint64_t pairs = bits & (bits >> 1) & twinStarts;
+
+      for (; pairs != 0; pairs &= pairs - 1)
+      {
+        uint64_t prime = nextPrime(pairs, low);
+        charBuffer_.push_back('(');
+        append_prime_as_string(charBuffer_, prime);
+        charBuffer_.push_back(',');
+        charBuffer_.push_back(' ');
+        append_prime_as_string(charBuffer_, prime + 2);
+        charBuffer_.push_back(')');
+        charBuffer_.push_back('\n');
+      }
+    }
+
+    std::cout.write(charBuffer_.data(), charBuffer_.size());
+    return;
+  }
 
   for (std::size_t j = 0; j < sieveBytes; j++, low += 30)
   {
