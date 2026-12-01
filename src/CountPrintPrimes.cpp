@@ -236,7 +236,14 @@ void CountPrintPrimes::printkTuplets()
     for (; starts != 0; starts &= starts - 1)
     {
       // The i + 1 adjacent bits of the next prime k-tuplet
-      uint64_t tuplet = ((2ull << i) - 1) << ctz64(starts);
+      #if defined(HAS_CTZ64)
+        uint64_t tuplet = ((2ull << i) - 1) << ctz64(starts);
+      #else
+        // Fallback if CTZ instruction is not available
+        uint64_t lowBit = starts & ~(starts - 1);
+        uint64_t tuplet = lowBit * ((2ull << i) - 1);
+      #endif
+
       charBuffer_.push_back('(');
 
       for (; tuplet != 0; tuplet &= tuplet - 1)
