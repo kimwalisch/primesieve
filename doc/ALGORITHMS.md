@@ -77,37 +77,45 @@ efficiently uses the CPU's multi level cache hierarchy.
  * Pre-sieves multiples of small primes ≤ 163 using SIMD instructions.
  * Compresses the sieving primes in order to improve cache efficiency [[5]](#references).
  * Starts crossing off multiples at the square.
- * Uses a modulo 210 wheel that skips multiples of 2, 3, 5 and 7.
+ * Uses a modulo 30 wheel for small & medium sieving primes and a modulo 210 wheel for big sieving primes.
+ * Crosses off full wheel turns, multiples beyond the end of a segment are stored in an overflow area, which is merged into the next segment.
  * Uses specialized algorithms for small, medium and big sieving primes.
  * Uses L1 cache for small sieving primes & L2 cache for medium and big sieving primes.
- * Sorts medium sieving primes to reduce branch misprediction rate.
- * Uses a custom memory pool (for medium & big sieving primes).
+ * Uses a custom memory pool (for small, medium & big sieving primes).
  * Multi-threaded using C++11 ```std::async```.
 
 ### Highly optimized inner loop
 
-primesieve's inner sieving loop has been optimized using
-[extreme loop unrolling](https://github.com/kimwalisch/primesieve/blob/v12.7/src/EratSmall.cpp#L108),
-on average crossing off a multiple uses just 1.375 instructions on
-x64 CPUs. Below is the assembly GCC generates for primesieve's inner
+Each iteration of primesieve's inner sieving loop crosses off the 8
+multiples of one wheel turn, i.e. the multiples
+prime * (30 * t + { 1, 7, 11, 13, 17, 19, 23, 29 }). The sieving primes
+are grouped by their residue class (prime % 30) and their next multiple
+is always the first multiple of a wheel turn. Hence the 8 bit masks are
+compile-time constants and only the first multiple of each wheel turn
+needs to be checked against the end of the sieve array. The last wheel
+turn may cross off a few multiples beyond the end of the sieve array,
+these end up in an overflow area, which is merged into the next
+segment. On average crossing off a multiple uses just 1.5 instructions
+on x64 CPUs. Below is the assembly GCC generates for primesieve's inner
 sieving loop, each andb instruction unsets a bit (crosses off a
 multiple) in the sieve array.
 
 ```asm
-; primesieve inner sieving loop
-; Uses only 11 instructions (x86-64) to cross-off the next 8 multiples
-.L99:
-    andb    $-3, (%rax)
-    andb    $-9, (%rax,%r14)
-    andb    $127, (%rax,%r12)
-    andb    $-33, (%rax,%rbp)
-    andb    $-2, (%rax,%r10)
-    andb    $-65, (%rax,%rbx)
-    andb    $-5, (%rax,%r9)
-    andb    $-17, (%rax,%r11)
-    addq    %r13, %rax
-    cmpq    %rdi, %rax
-    jb  .L99
+; primesieve inner sieving loop (for sieving primes with prime % 30 = 11)
+; Uses only 12 instructions (x86-64) to cross-off the next 8 multiples
+.L159:
+    andb    $-3, (%rax,%r8)
+    andb    $-9, 2(%rdx,%r13)
+    andb    $127, 3(%rdx)
+    andb    $-33, 4(%rdx,%r11,2)
+    andb    $-2, 6(%rbx,%r8)
+    addq    %r14, %r8
+    andb    $-65, 6(%rdx,%r11,8)
+    andb    $-5, 8(%rdx,%rbp)
+    andb    $-17, 10(%rdx,%r12)
+    addq    %r14, %rdx
+    cmpq    %rcx, %r8
+    jb      .L159
 ```
 
 # References

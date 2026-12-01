@@ -10,7 +10,6 @@
 #ifndef ERATSMALL_HPP
 #define ERATSMALL_HPP
 
-#include "Bucket.hpp"
 #include "Wheel.hpp"
 
 #include <primesieve/macros.hpp>
@@ -21,6 +20,9 @@
 
 namespace primesieve {
 
+class MemoryPool;
+class SievingPrime;
+
 /// EratSmall is an implementation of the segmented sieve
 /// of Eratosthenes optimized for small sieving primes that
 /// have many multiples per segment.
@@ -28,15 +30,21 @@ namespace primesieve {
 class EratSmall : public Wheel30_t
 {
 public:
-  void init(uint64_t, uint64_t, uint64_t);
-  void crossOff(Vector<uint64_t>& sieve);
-  bool hasSievingPrimes() const { return !primes_.empty(); }
+  void init(uint64_t, uint64_t, uint64_t, MemoryPool&);
+  NOINLINE void crossOff(Vector<uint64_t>& sieve);
+  bool hasSievingPrimes() const { return hasSievingPrimes_; }
 private:
   uint64_t maxPrime_ = 0;
   std::size_t l1CacheSize_ = 0;
-  Vector<SievingPrime> primes_;
+  bool hasSievingPrimes_ = false;
+  MemoryPool* memoryPool_ = nullptr;
+  /// New sieving primes, not yet aligned
+  SievingPrime* newBucket_ = nullptr;
+  /// Aligned sieving primes, one bucket
+  /// list per residue class (prime % 30).
+  Array<SievingPrime*, 8> alignedBuckets_ = { };
   void storeSievingPrime(uint64_t, uint64_t, uint64_t);
-  NOINLINE void crossOff(uint8_t*, std::size_t);
+  void alignNewPrimes(uint8_t*, std::size_t);
 };
 
 } // namespace

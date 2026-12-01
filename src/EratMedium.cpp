@@ -1,15 +1,22 @@
 ///
 /// @file   EratMedium.cpp
 /// @brief  EratMedium is a segmented sieve of Eratosthenes
-///         implementation optimized for medium sieving primes.
-///         EratMedium is similar to EratSmall except that in
-///         EratMedium each sieving prime is sorted (by its
-///         wheelIndex) after the sieving step. When we then iterate
-///         over the sorted sieving primes in the next segment the
-///         initial indirect branch i.e. 'switch (wheelIndex)' is
-///         predicted correctly by the CPU. This improves performance
-///         by up to 30% for sieving primes that have only a few
-///         multiple occurrences per segment.
+///         implementation optimized for medium sieving primes. It
+///         uses a modulo 30 wheel, a wheel turn crosses off the 8
+///         multiples prime * (30 * t + { 1, 7, 11, 13, 17, 19, 23, 29 })
+///         which span less than prime bytes in the sieve array.
+///
+///         Sieving primes <= maxAlignedPrime are aligned, i.e. their
+///         next multiple is always the 1st multiple of a wheel turn
+///         (wheelIndex % 8 == 0), and stored in one bucket list per
+///         residue class (prime % 30). Hence the bit masks and
+///         offsets of a wheel turn are compile-time constants and we
+///         cross off full wheel turns without a tail loop. The last
+///         wheel turn may cross off multiples in the overflow area
+///         after the sieve array, which Erat::mergeOverflow() merges
+///         into the next segment. Larger sieving primes are not
+///         aligned, they use one bounds check per 8 multiples and an
+///         unrolled tail that checks each remaining multiple.
 ///
 /// Copyright (C) 2026 Kim Walisch, <kim.walisch@gmail.com>
 ///
@@ -20,27 +27,38 @@
 #include "EratMedium.hpp"
 #include "Bucket.hpp"
 #include "MemoryPool.hpp"
+#include "Mod30Wheel.hpp"
 
-#include <primesieve/bits.hpp>
 #include <primesieve/macros.hpp>
+#include <primesieve/Vector.hpp>
 
 #include <stdint.h>
 
 namespace primesieve {
 
-/// @stop:      Upper bound for sieving
-/// @maxPrime:  Sieving primes <= maxPrime
+/// @stop:            Upper bound for sieving
+/// @maxPrime:        Sieving primes <= maxPrime
+/// @maxAlignedPrime: Sieving primes <= maxAlignedPrime are aligned
+///                   to the start of a wheel turn.
 ///
 void EratMedium::init(uint64_t stop,
                       uint64_t maxPrime,
+                      uint64_t maxAlignedPrime,
                       MemoryPool& memoryPool)
 {
-  ASSERT((maxPrime / 30) * getMaxFactor() + getMaxFactor() <= SievingPrime::MAX_MULTIPLEINDEX);
   static_assert(config::FACTOR_ERATMEDIUM <= 4.5,
-               "config::FACTOR_ERATMEDIUM > 4.5 causes multipleIndex overflow 23-bits!");
+                "config::FACTOR_ERATMEDIUM > 4.5 causes multipleIndex overflow 23-bits!");
+
+  // Largest multipleIndex of an unaligned sieving prime
+  ASSERT((maxPrime / 30) * getMaxFactor() + getMaxFactor() <= SievingPrime::MAX_MULTIPLEINDEX);
+
+  // The multipleIndex of an aligned sieving prime
+  // is < prime after crossing off a wheel turn.
+  ASSERT(maxAlignedPrime <= SievingPrime::MAX_MULTIPLEINDEX + 1);
 
   stop_ = stop;
   maxPrime_ = maxPrime;
+  maxAlignedPrime_ = maxAlignedPrime;
   memoryPool_ = &memoryPool;
 }
 
@@ -51,402 +69,141 @@ void EratMedium::storeSievingPrime(uint64_t prime,
 {
   ASSERT(prime <= maxPrime_);
   uint64_t sievingPrime = prime / 30;
+  hasSievingPrimes_ = true;
 
-  if_unlikely(buckets_.empty())
+  SievingPrime*& bucket = (prime <= maxAlignedPrime_) ? newBucket_ : bucket_;
+
+  if (Bucket::isFull(bucket))
+    memoryPool_->addBucket(bucket);
+
+  bucket++->set(sievingPrime, multipleIndex, wheelIndex);
+}
+
+/// Align the new sieving primes whose next multiple is
+/// located in the current segment and move them to the
+/// bucket list of their residue class.
+///
+void EratMedium::alignNewPrimes(uint8_t* sieve, std::size_t sieveBytes)
+{
+  MemoryPool& memoryPool = *memoryPool_;
+  Bucket* bucket = Bucket::get(newBucket_);
+  bucket->setEnd(newBucket_);
+  newBucket_ = nullptr;
+
+  while (bucket)
   {
-    buckets_.resize(64);
-    currentBuckets_.resize(64);
-    std::fill_n(buckets_.begin(), 64, nullptr);
-    std::fill_n(currentBuckets_.begin(), 64, nullptr);
+    for (SievingPrime prime : *bucket)
+    {
+      std::size_t residueClass = prime.getWheelIndex() / 8;
+      SievingPrime*& list = alignSievingPrime(sieve, sieveBytes, prime)
+        ? alignedBuckets_[residueClass] : newBucket_;
+
+      if (Bucket::isFull(list))
+        memoryPool.addBucket(list);
+
+      *list++ = prime;
+    }
+
+    Bucket* processed = bucket;
+    bucket = bucket->next();
+    memoryPool.freeBucket(processed);
   }
-
-  if (Bucket::isFull(buckets_[wheelIndex]))
-    memoryPool_->addBucket(buckets_[wheelIndex]);
-
-  buckets_[wheelIndex]++->set(sievingPrime, multipleIndex, wheelIndex);
 }
 
 void EratMedium::crossOff(Vector<uint64_t>& sieve)
 {
-  currentBuckets_.swap(buckets_);
   uint8_t* sieve8 = (uint8_t*) sieve.data();
   std::size_t sieveBytes = sieve.size() * sizeof(uint64_t);
 
-  // Iterate over the 64 bucket lists.
-  // The 1st list contains sieving primes with wheelIndex = 0.
-  // The 2nd list contains sieving primes with wheelIndex = 1.
-  // The 3rd list contains sieving primes with wheelIndex = 2.
-  // ...
-  for (std::size_t i = 0; i < 64; i++)
-  {
-    if (currentBuckets_[i])
-    {
-      Bucket* bucket = Bucket::get(currentBuckets_[i]);
-      bucket->setEnd(currentBuckets_[i]);
-      currentBuckets_[i] = nullptr;
-      std::size_t wheelIndex = i;
+  if (newBucket_)
+    alignNewPrimes(sieve8, sieveBytes);
 
-      // Iterate over the current bucket list.
-      // For each bucket cross off the
-      // multiples of its sieving primes.
-      while (bucket)
+  for (std::size_t i = 0; i < alignedBuckets_.size(); i++)
+  {
+    if (alignedBuckets_[i])
+    {
+      Bucket* bucket = Bucket::get(alignedBuckets_[i]);
+      bucket->setEnd(alignedBuckets_[i]);
+
+      for (; bucket; bucket = bucket->next())
       {
-        switch (wheelIndex / 8)
+        switch (i)
         {
-          case 0: crossOff_7 (sieve8, sieveBytes, bucket); break;
-          case 1: crossOff_11(sieve8, sieveBytes, bucket); break;
-          case 2: crossOff_13(sieve8, sieveBytes, bucket); break;
-          case 3: crossOff_17(sieve8, sieveBytes, bucket); break;
-          case 4: crossOff_19(sieve8, sieveBytes, bucket); break;
-          case 5: crossOff_23(sieve8, sieveBytes, bucket); break;
-          case 6: crossOff_29(sieve8, sieveBytes, bucket); break;
-          case 7: crossOff_31(sieve8, sieveBytes, bucket); break;
+          case 0: crossOffAligned<0>(sieve8, sieveBytes, *bucket); break;
+          case 1: crossOffAligned<1>(sieve8, sieveBytes, *bucket); break;
+          case 2: crossOffAligned<2>(sieve8, sieveBytes, *bucket); break;
+          case 3: crossOffAligned<3>(sieve8, sieveBytes, *bucket); break;
+          case 4: crossOffAligned<4>(sieve8, sieveBytes, *bucket); break;
+          case 5: crossOffAligned<5>(sieve8, sieveBytes, *bucket); break;
+          case 6: crossOffAligned<6>(sieve8, sieveBytes, *bucket); break;
+          case 7: crossOffAligned<7>(sieve8, sieveBytes, *bucket); break;
           default: UNREACHABLE;
         }
-
-        Bucket* processed = bucket;
-        bucket = bucket->next();
-        memoryPool_->freeBucket(processed);
       }
     }
+  }
+
+  if (bucket_)
+  {
+    // Refresh the head bucket's end to include newly added primes
+    Bucket* bucket = Bucket::get(bucket_);
+    bucket->setEnd(bucket_);
+
+    for (; bucket; bucket = bucket->next())
+      crossOff(sieve8, sieveBytes, *bucket);
   }
 }
 
-/// This macro sorts the current sieving prime by its
-/// wheelIndex after sieving has finished. When we then
-/// iterate over the sieving primes in the next segment the
-/// 'switch (wheelIndex)' branch will be predicted
-/// correctly by the CPU.
-///
-#define CHECK_FINISHED(wheelIndex) \
-  if_unlikely(i >= sieveBytes) \
-  { \
-    i -= sieveBytes; \
-    if (Bucket::isFull(buckets[wheelIndex])) \
-      memoryPool.addBucket(buckets[wheelIndex]); \
-    buckets[wheelIndex]++->set(sievingPrime, i, wheelIndex); \
-    break; \
-  }
-
-/// For sieving primes of type n % 30 == 7
-void EratMedium::crossOff_7(uint8_t* sieve, std::size_t sieveBytes, Bucket* bucket)
+void EratMedium::crossOff(uint8_t* sieve,
+                          std::size_t sieveBytes,
+                          Bucket& bucket)
 {
-  auto buckets = buckets_.data();
-  MemoryPool& memoryPool = *memoryPool_;
-  SievingPrime* prime = bucket->begin();
-  SievingPrime* end = bucket->end();
-  std::size_t wheelIndex = prime->getWheelIndex();
-
-  for (; prime != end; prime++)
-  {
-    std::size_t sievingPrime = prime->getSievingPrime();
-    std::size_t i = prime->getMultipleIndex();
-    std::size_t dist0 = sievingPrime * 6 + 1;
-    std::size_t dist1 = sievingPrime * 4 + 1;
-    std::size_t dist2 = sievingPrime * 2 + 0;
-    std::size_t dist4 = sievingPrime * 2 + 1;
-    ASSERT(wheelIndex <= 7);
-
-    switch (wheelIndex)
-    {
-      default: UNREACHABLE;
-
-      for (;;)
-      {
-        case 0: CHECK_FINISHED(0); sieve[i] &= BIT0; i += dist0; FALLTHROUGH;
-        case 1: CHECK_FINISHED(1); sieve[i] &= BIT4; i += dist1; FALLTHROUGH;
-        case 2: CHECK_FINISHED(2); sieve[i] &= BIT3; i += dist2; FALLTHROUGH;
-        case 3: CHECK_FINISHED(3); sieve[i] &= BIT7; i += dist1; FALLTHROUGH;
-        case 4: CHECK_FINISHED(4); sieve[i] &= BIT6; i += dist4; FALLTHROUGH;
-        case 5: CHECK_FINISHED(5); sieve[i] &= BIT2; i += dist1; FALLTHROUGH;
-        case 6: CHECK_FINISHED(6); sieve[i] &= BIT1; i += dist0; FALLTHROUGH;
-        case 7: CHECK_FINISHED(7); sieve[i] &= BIT5; i += dist4;
-      }
+  #define CHECK_FINISHED(k, i) \
+    if (i >= sieveBytes) \
+    { \
+      std::size_t nextWheelIndex = (wheelIndex & 56) | ((wheelIndex + k) & 7); \
+      prime.set(i - sieveBytes, nextWheelIndex); \
+      continue; \
     }
-  }
-}
 
-/// For sieving primes of type n % 30 == 11
-void EratMedium::crossOff_11(uint8_t* sieve, std::size_t sieveBytes, Bucket* bucket)
-{
-  auto buckets = buckets_.data();
-  MemoryPool& memoryPool = *memoryPool_;
-  SievingPrime* prime = bucket->begin();
-  SievingPrime* end = bucket->end();
-  std::size_t wheelIndex = prime->getWheelIndex();
-
-  for (; prime != end; prime++)
+  for (auto& prime : bucket)
   {
-    std::size_t sievingPrime = prime->getSievingPrime();
-    std::size_t i = prime->getMultipleIndex();
-    std::size_t dist0 = sievingPrime * 6 + 2;
-    std::size_t dist1 = sievingPrime * 4 + 1;
-    std::size_t dist2 = sievingPrime * 2 + 1;
-    std::size_t dist3 = sievingPrime * 4 + 2;
-    std::size_t dist4 = sievingPrime * 2 + 0;
+    std::size_t sievingPrime = prime.getSievingPrime();
+    std::size_t wheelIndex = prime.getWheelIndex();
+    const auto& wheel = wheel30[wheelIndex];
 
-    ASSERT(wheelIndex >= 8);
-    ASSERT(wheelIndex <= 15);
+    std::size_t i0 = prime.getMultipleIndex();
+    std::size_t i1 = i0 + sievingPrime * wheel.factor[1] + wheel.add[1];
+    std::size_t i2 = i0 + sievingPrime * wheel.factor[2] + wheel.add[2];
+    std::size_t i3 = i0 + sievingPrime * wheel.factor[3] + wheel.add[3];
+    std::size_t i4 = i0 + sievingPrime * wheel.factor[4] + wheel.add[4];
+    std::size_t i5 = i0 + sievingPrime * wheel.factor[5] + wheel.add[5];
+    std::size_t i6 = i0 + sievingPrime * wheel.factor[6] + wheel.add[6];
+    std::size_t i7 = i0 + sievingPrime * wheel.factor[7] + wheel.add[7];
+    std::size_t prime30 = sievingPrime * 30 + wheel30Residue[wheelIndex];
 
-    switch (wheelIndex)
+    while (i7 < sieveBytes)
     {
-      default: UNREACHABLE;
-
-      for (;;)
-      {
-        case  8: CHECK_FINISHED( 8); sieve[i] &= BIT1; i += dist0; FALLTHROUGH;
-        case  9: CHECK_FINISHED( 9); sieve[i] &= BIT3; i += dist1; FALLTHROUGH;
-        case 10: CHECK_FINISHED(10); sieve[i] &= BIT7; i += dist2; FALLTHROUGH;
-        case 11: CHECK_FINISHED(11); sieve[i] &= BIT5; i += dist3; FALLTHROUGH;
-        case 12: CHECK_FINISHED(12); sieve[i] &= BIT0; i += dist4; FALLTHROUGH;
-        case 13: CHECK_FINISHED(13); sieve[i] &= BIT6; i += dist3; FALLTHROUGH;
-        case 14: CHECK_FINISHED(14); sieve[i] &= BIT2; i += dist0; FALLTHROUGH;
-        case 15: CHECK_FINISHED(15); sieve[i] &= BIT4; i += dist2;
-      }
+      sieve[i0] &= wheel.unsetBit[0]; i0 += prime30;
+      sieve[i1] &= wheel.unsetBit[1]; i1 += prime30;
+      sieve[i2] &= wheel.unsetBit[2]; i2 += prime30;
+      sieve[i3] &= wheel.unsetBit[3]; i3 += prime30;
+      sieve[i4] &= wheel.unsetBit[4]; i4 += prime30;
+      sieve[i5] &= wheel.unsetBit[5]; i5 += prime30;
+      sieve[i6] &= wheel.unsetBit[6]; i6 += prime30;
+      sieve[i7] &= wheel.unsetBit[7]; i7 += prime30;
     }
-  }
-}
 
-/// For sieving primes of type n % 30 == 13
-void EratMedium::crossOff_13(uint8_t* sieve, std::size_t sieveBytes, Bucket* bucket)
-{
-  auto buckets = buckets_.data();
-  MemoryPool& memoryPool = *memoryPool_;
-  SievingPrime* prime = bucket->begin();
-  SievingPrime* end = bucket->end();
-  std::size_t wheelIndex = prime->getWheelIndex();
+    CHECK_FINISHED(0, i0); sieve[i0] &= wheel.unsetBit[0];
+    CHECK_FINISHED(1, i1); sieve[i1] &= wheel.unsetBit[1];
+    CHECK_FINISHED(2, i2); sieve[i2] &= wheel.unsetBit[2];
+    CHECK_FINISHED(3, i3); sieve[i3] &= wheel.unsetBit[3];
+    CHECK_FINISHED(4, i4); sieve[i4] &= wheel.unsetBit[4];
+    CHECK_FINISHED(5, i5); sieve[i5] &= wheel.unsetBit[5];
+    CHECK_FINISHED(6, i6); sieve[i6] &= wheel.unsetBit[6];
 
-  for (; prime != end; prime++)
-  {
-    std::size_t sievingPrime = prime->getSievingPrime();
-    std::size_t i = prime->getMultipleIndex();
-    std::size_t dist0 = sievingPrime * 6 + 2;
-    std::size_t dist1 = sievingPrime * 4 + 2;
-    std::size_t dist2 = sievingPrime * 2 + 1;
-    std::size_t dist5 = sievingPrime * 4 + 1;
-    std::size_t dist6 = sievingPrime * 6 + 3;
-
-    ASSERT(wheelIndex >= 16);
-    ASSERT(wheelIndex <= 23);
-
-    switch (wheelIndex)
-    {
-      default: UNREACHABLE;
-
-      for (;;)
-      {
-        case 16: CHECK_FINISHED(16); sieve[i] &= BIT2; i += dist0; FALLTHROUGH;
-        case 17: CHECK_FINISHED(17); sieve[i] &= BIT7; i += dist1; FALLTHROUGH;
-        case 18: CHECK_FINISHED(18); sieve[i] &= BIT5; i += dist2; FALLTHROUGH;
-        case 19: CHECK_FINISHED(19); sieve[i] &= BIT4; i += dist1; FALLTHROUGH;
-        case 20: CHECK_FINISHED(20); sieve[i] &= BIT1; i += dist2; FALLTHROUGH;
-        case 21: CHECK_FINISHED(21); sieve[i] &= BIT0; i += dist5; FALLTHROUGH;
-        case 22: CHECK_FINISHED(22); sieve[i] &= BIT6; i += dist6; FALLTHROUGH;
-        case 23: CHECK_FINISHED(23); sieve[i] &= BIT3; i += dist2;
-      }
-    }
-  }
-}
-
-/// For sieving primes of type n % 30 == 17
-void EratMedium::crossOff_17(uint8_t* sieve, std::size_t sieveBytes, Bucket* bucket)
-{
-  auto buckets = buckets_.data();
-  MemoryPool& memoryPool = *memoryPool_;
-  SievingPrime* prime = bucket->begin();
-  SievingPrime* end = bucket->end();
-  std::size_t wheelIndex = prime->getWheelIndex();
-
-  for (; prime != end; prime++)
-  {
-    std::size_t sievingPrime = prime->getSievingPrime();
-    std::size_t i = prime->getMultipleIndex();
-    std::size_t dist0 = sievingPrime * 6 + 3;
-    std::size_t dist1 = sievingPrime * 4 + 3;
-    std::size_t dist2 = sievingPrime * 2 + 1;
-    std::size_t dist3 = sievingPrime * 4 + 2;
-    std::size_t dist6 = sievingPrime * 6 + 4;
-
-    ASSERT(wheelIndex >= 24);
-    ASSERT(wheelIndex <= 31);
-
-    switch (wheelIndex)
-    {
-      default: UNREACHABLE;
-
-      for (;;)
-      {
-        case 24: CHECK_FINISHED(24); sieve[i] &= BIT3; i += dist0; FALLTHROUGH;
-        case 25: CHECK_FINISHED(25); sieve[i] &= BIT6; i += dist1; FALLTHROUGH;
-        case 26: CHECK_FINISHED(26); sieve[i] &= BIT0; i += dist2; FALLTHROUGH;
-        case 27: CHECK_FINISHED(27); sieve[i] &= BIT1; i += dist3; FALLTHROUGH;
-        case 28: CHECK_FINISHED(28); sieve[i] &= BIT4; i += dist2; FALLTHROUGH;
-        case 29: CHECK_FINISHED(29); sieve[i] &= BIT5; i += dist3; FALLTHROUGH;
-        case 30: CHECK_FINISHED(30); sieve[i] &= BIT7; i += dist6; FALLTHROUGH;
-        case 31: CHECK_FINISHED(31); sieve[i] &= BIT2; i += dist2;
-      }
-    }
-  }
-}
-
-/// For sieving primes of type n % 30 == 19
-void EratMedium::crossOff_19(uint8_t* sieve, std::size_t sieveBytes, Bucket* bucket)
-{
-  auto buckets = buckets_.data();
-  MemoryPool& memoryPool = *memoryPool_;
-  SievingPrime* prime = bucket->begin();
-  SievingPrime* end = bucket->end();
-  std::size_t wheelIndex = prime->getWheelIndex();
-
-  for (; prime != end; prime++)
-  {
-    std::size_t sievingPrime = prime->getSievingPrime();
-    std::size_t i = prime->getMultipleIndex();
-    std::size_t dist0 = sievingPrime * 6 + 4;
-    std::size_t dist1 = sievingPrime * 4 + 2;
-    std::size_t dist2 = sievingPrime * 2 + 2;
-    std::size_t dist4 = sievingPrime * 2 + 1;
-    std::size_t dist5 = sievingPrime * 4 + 3;
-
-    ASSERT(wheelIndex >= 32);
-    ASSERT(wheelIndex <= 39);
-
-    switch (wheelIndex)
-    {
-      default: UNREACHABLE;
-
-      for (;;)
-      {
-        case 32: CHECK_FINISHED(32); sieve[i] &= BIT4; i += dist0; FALLTHROUGH;
-        case 33: CHECK_FINISHED(33); sieve[i] &= BIT2; i += dist1; FALLTHROUGH;
-        case 34: CHECK_FINISHED(34); sieve[i] &= BIT6; i += dist2; FALLTHROUGH;
-        case 35: CHECK_FINISHED(35); sieve[i] &= BIT0; i += dist1; FALLTHROUGH;
-        case 36: CHECK_FINISHED(36); sieve[i] &= BIT5; i += dist4; FALLTHROUGH;
-        case 37: CHECK_FINISHED(37); sieve[i] &= BIT7; i += dist5; FALLTHROUGH;
-        case 38: CHECK_FINISHED(38); sieve[i] &= BIT3; i += dist0; FALLTHROUGH;
-        case 39: CHECK_FINISHED(39); sieve[i] &= BIT1; i += dist4;
-      }
-    }
-  }
-}
-
-/// For sieving primes of type n % 30 == 23
-void EratMedium::crossOff_23(uint8_t* sieve, std::size_t sieveBytes, Bucket* bucket)
-{
-  auto buckets = buckets_.data();
-  MemoryPool& memoryPool = *memoryPool_;
-  SievingPrime* prime = bucket->begin();
-  SievingPrime* end = bucket->end();
-  std::size_t wheelIndex = prime->getWheelIndex();
-
-  for (; prime != end; prime++)
-  {
-    std::size_t sievingPrime = prime->getSievingPrime();
-    std::size_t i = prime->getMultipleIndex();
-    std::size_t dist0 = sievingPrime * 6 + 5;
-    std::size_t dist1 = sievingPrime * 4 + 3;
-    std::size_t dist2 = sievingPrime * 2 + 1;
-    std::size_t dist4 = sievingPrime * 2 + 2;
-
-    ASSERT(wheelIndex >= 40);
-    ASSERT(wheelIndex <= 47);
-
-    switch (wheelIndex)
-    {
-      default: UNREACHABLE;
-
-      for (;;)
-      {
-        case 40: CHECK_FINISHED(40); sieve[i] &= BIT5; i += dist0; FALLTHROUGH;
-        case 41: CHECK_FINISHED(41); sieve[i] &= BIT1; i += dist1; FALLTHROUGH;
-        case 42: CHECK_FINISHED(42); sieve[i] &= BIT2; i += dist2; FALLTHROUGH;
-        case 43: CHECK_FINISHED(43); sieve[i] &= BIT6; i += dist1; FALLTHROUGH;
-        case 44: CHECK_FINISHED(44); sieve[i] &= BIT7; i += dist4; FALLTHROUGH;
-        case 45: CHECK_FINISHED(45); sieve[i] &= BIT3; i += dist1; FALLTHROUGH;
-        case 46: CHECK_FINISHED(46); sieve[i] &= BIT4; i += dist0; FALLTHROUGH;
-        case 47: CHECK_FINISHED(47); sieve[i] &= BIT0; i += dist2;
-      }
-    }
-  }
-}
-
-/// For sieving primes of type n % 30 == 29
-void EratMedium::crossOff_29(uint8_t* sieve, std::size_t sieveBytes, Bucket* bucket)
-{
-  auto buckets = buckets_.data();
-  MemoryPool& memoryPool = *memoryPool_;
-  SievingPrime* prime = bucket->begin();
-  SievingPrime* end = bucket->end();
-  std::size_t wheelIndex = prime->getWheelIndex();
-
-  for (; prime != end; prime++)
-  {
-    std::size_t sievingPrime = prime->getSievingPrime();
-    std::size_t i = prime->getMultipleIndex();
-    std::size_t dist0 = sievingPrime * 6 + 6;
-    std::size_t dist1 = sievingPrime * 4 + 4;
-    std::size_t dist2 = sievingPrime * 2 + 2;
-    std::size_t dist6 = sievingPrime * 6 + 5;
-
-    ASSERT(wheelIndex >= 48);
-    ASSERT(wheelIndex <= 55);
-
-    switch (wheelIndex)
-    {
-      default: UNREACHABLE;
-
-      for (;;)
-      {
-        case 48: CHECK_FINISHED(48); sieve[i] &= BIT6; i += dist0; FALLTHROUGH;
-        case 49: CHECK_FINISHED(49); sieve[i] &= BIT5; i += dist1; FALLTHROUGH;
-        case 50: CHECK_FINISHED(50); sieve[i] &= BIT4; i += dist2; FALLTHROUGH;
-        case 51: CHECK_FINISHED(51); sieve[i] &= BIT3; i += dist1; FALLTHROUGH;
-        case 52: CHECK_FINISHED(52); sieve[i] &= BIT2; i += dist2; FALLTHROUGH;
-        case 53: CHECK_FINISHED(53); sieve[i] &= BIT1; i += dist1; FALLTHROUGH;
-        case 54: CHECK_FINISHED(54); sieve[i] &= BIT0; i += dist6; FALLTHROUGH;
-        case 55: CHECK_FINISHED(55); sieve[i] &= BIT7; i += dist2;
-      }
-    }
-  }
-}
-
-/// For sieving primes of type n % 30 == 1
-void EratMedium::crossOff_31(uint8_t* sieve, std::size_t sieveBytes, Bucket* bucket)
-{
-  auto buckets = buckets_.data();
-  MemoryPool& memoryPool = *memoryPool_;
-  SievingPrime* prime = bucket->begin();
-  SievingPrime* end = bucket->end();
-  std::size_t wheelIndex = prime->getWheelIndex();
-
-  for (; prime != end; prime++)
-  {
-    std::size_t sievingPrime = prime->getSievingPrime();
-    std::size_t i = prime->getMultipleIndex();
-    std::size_t dist0 = sievingPrime * 6 + 1;
-    std::size_t dist1 = sievingPrime * 4 + 0;
-    std::size_t dist2 = sievingPrime * 2 + 0;
-    std::size_t dist6 = sievingPrime * 6 + 0;
-
-    ASSERT(wheelIndex >= 56);
-    ASSERT(wheelIndex <= 63);
-
-    switch (wheelIndex)
-    {
-      default: UNREACHABLE;
-
-      for (;;)
-      {
-        case 56: CHECK_FINISHED(56); sieve[i] &= BIT7; i += dist0; FALLTHROUGH;
-        case 57: CHECK_FINISHED(57); sieve[i] &= BIT0; i += dist1; FALLTHROUGH;
-        case 58: CHECK_FINISHED(58); sieve[i] &= BIT1; i += dist2; FALLTHROUGH;
-        case 59: CHECK_FINISHED(59); sieve[i] &= BIT2; i += dist1; FALLTHROUGH;
-        case 60: CHECK_FINISHED(60); sieve[i] &= BIT3; i += dist2; FALLTHROUGH;
-        case 61: CHECK_FINISHED(61); sieve[i] &= BIT4; i += dist1; FALLTHROUGH;
-        case 62: CHECK_FINISHED(62); sieve[i] &= BIT5; i += dist6; FALLTHROUGH;
-        case 63: CHECK_FINISHED(63); sieve[i] &= BIT6; i += dist2;
-      }
-    }
+    std::size_t nextWheelIndex = (wheelIndex & 56) | ((wheelIndex + 7) & 7);
+    prime.set(i7 - sieveBytes, nextWheelIndex);
   }
 }
 

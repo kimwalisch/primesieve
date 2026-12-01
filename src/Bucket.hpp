@@ -5,7 +5,7 @@
 ///         once there is no more space in the current Bucket
 ///         a new Bucket is allocated.
 ///
-/// Copyright (C) 2025 Kim Walisch, <kim.walisch@gmail.com>
+/// Copyright (C) 2026 Kim Walisch, <kim.walisch@gmail.com>
 ///
 /// This file is distributed under the BSD License. See the COPYING
 /// file in the top level directory.
@@ -44,6 +44,16 @@ public:
                std::size_t wheelIndex)
   {
     set(sievingPrime, multipleIndex, wheelIndex);
+  }
+
+  /// Used for aligned sieving primes (see EratSmall.cpp),
+  /// their wheelIndex is not needed and set to 0 as their
+  /// residue class is implied by the list they are stored in.
+  ///
+  void set(std::size_t multipleIndex)
+  {
+    ASSERT(multipleIndex <= MAX_MULTIPLEINDEX);
+    indexes_ = (uint32_t) multipleIndex;
   }
 
   void set(std::size_t multipleIndex,

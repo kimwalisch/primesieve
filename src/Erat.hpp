@@ -58,6 +58,11 @@ protected:
 private:
   uint64_t maxEratSmall_ = 0;
   uint64_t maxEratMedium_ = 0;
+  /// Size of the overflow area after the sieve array
+  uint64_t overflowBytes_ = 0;
+  /// Size of the previous segment, its overflow
+  /// area starts at this byte offset.
+  uint64_t prevSieveBytes_ = 0;
   EratSmall eratSmall_;
   EratBig eratBig_;
   EratMedium eratMedium_;
@@ -65,6 +70,7 @@ private:
   static uint64_t getL1CacheSize();
   void initAlgorithms(uint64_t maxSieveBytes, MemoryPool&);
   void preSieve();
+  void mergeOverflow();
   void crossOff();
   void sieveLastSegment();
 };
