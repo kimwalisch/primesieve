@@ -17,9 +17,11 @@
 #include "PrimeSieveClass.hpp"
 #include "SievingPrimes.hpp"
 
+#include <primesieve/ctz.hpp>
 #include <primesieve/forward.hpp>
 #include <primesieve/macros.hpp>
 #include <primesieve/pmath.hpp>
+#include <primesieve/popcnt.hpp>
 #include <primesieve/util.hpp>
 
 #include <stdint.h>
@@ -30,15 +32,48 @@ using namespace primesieve;
 
 namespace {
 
-const uint64_t bitmasks[6][5] =
+/// Each sieve byte represents the numbers 30n + { 7, 11, 13, 17,
+/// 19, 23, 29, 31 }, hence a prime k-tuplet corresponds to k
+/// adjacent 1 bits within a byte. These masks (repeated in every
+/// byte) mark the bits at which a prime k-tuplet can start. Other
+/// runs of k adjacent 1 bits, e.g. (7, 11) or runs that cross
+/// into the next byte, are not prime k-tuplets.
+///
+constexpr Array<uint64_t, 6> tupletStarts =
 {
-  { ~0ull },                         // Prime numbers, unused
-  { 0x06, 0x18, 0xc0, ~0ull },       // Twin primes: b00000110, b00011000, b11000000
-  { 0x07, 0x0e, 0x1c, 0x38, ~0ull }, // Prime triplets: b00000111, b00001110, ...
-  { 0x1e, ~0ull },                   // Prime quadruplets: b00011110
-  { 0x1f, 0x3e, ~0ull },             // Prime quintuplets: b00011111, b00111110
-  { 0x3f, ~0ull }                    // Prime sextuplets: b00111111
+  0,                  // Prime numbers, unused
+  0x4a4a4a4a4a4a4a4a, // Twin primes: (11, 13), (17, 19), (29, 31)
+  0x0f0f0f0f0f0f0f0f, // Prime triplets: (7, 11, 13), (11, 13, 17), ...
+  0x0202020202020202, // Prime quadruplets: (11, 13, 17, 19)
+  0x0303030303030303, // Prime quintuplets: (7, ..., 19), (11, ..., 23)
+  0x0101010101010101  // Prime sextuplets: (7, 11, 13, 17, 19, 23)
 };
+
+/// Count the prime k-tuplets with k = SIZE. Bit n of pairs is
+/// set if bits n and n + 1 are set. A run of k adjacent 1 bits
+/// consists of a pair at its start, a pair at its end and, if
+/// k > 4, a pair in the middle. As prime k-tuplets do not cross
+/// byte boundaries, the byte order (endianness) does not matter.
+///
+template <int SIZE>
+uint64_t countRuns(const Vector<uint64_t>& sieve)
+{
+  constexpr uint64_t mask = tupletStarts[SIZE - 1];
+  const uint64_t* words = sieve.data();
+  uint64_t count = 0;
+
+  for (std::size_t i = 0; i < sieve.size(); i++)
+  {
+    uint64_t bits = words[i];
+    uint64_t pairs = bits & (bits >> 1);
+    uint64_t starts = pairs & (pairs >> (SIZE - 2));
+    if (SIZE > 4)
+      starts &= pairs >> 2;
+    count += popcnt64(starts & mask);
+  }
+
+  return count;
+}
 
 } // namespace
 
@@ -103,31 +138,6 @@ CountPrintPrimes::CountPrintPrimes(PrimeSieve& ps) :
   start = std::max<uint64_t>(start, 7);
 
   Erat::init(start, stop, sieveSize, memoryPool_);
-
-  if (ps_.isCountkTuplets())
-    initCounts();
-}
-
-/// Initialize the lookup tables to count the number
-/// of twins, triplets, ... per byte
-///
-void CountPrintPrimes::initCounts()
-{
-  for (unsigned i = 1; i < counts_.size(); i++)
-  {
-    if (ps_.isCount(i))
-    {
-      kCounts_[i].resize(256);
-
-      for (uint64_t j = 0; j < 256; j++)
-      {
-        kCounts_[i][j] = 0;
-        for (auto* b = bitmasks[i]; *b <= j; b++)
-          if ((j & *b) == *b)
-            kCounts_[i][j]++;
-      }
-    }
-  }
 }
 
 void CountPrintPrimes::sieve()
@@ -161,26 +171,16 @@ void CountPrintPrimes::sieve()
 
 void CountPrintPrimes::countkTuplets()
 {
-  // i = 1 twins, i = 2 triplets, ...
-  for (unsigned i = 1; i < counts_.size(); i++)
-  {
-    if (ps_.isCount(i))
-    {
-      const uint8_t* sieve = (const uint8_t*) sieve_.data();
-      std::size_t sieveBytes = sieve_.size() * sizeof(uint64_t);
-      uint64_t sum = 0;
-
-      for (std::size_t j = 0; j < sieveBytes; j += 4)
-      {
-        sum += kCounts_[i][sieve[j+0]];
-        sum += kCounts_[i][sieve[j+1]];
-        sum += kCounts_[i][sieve[j+2]];
-        sum += kCounts_[i][sieve[j+3]];
-      }
-
-      counts_[i] += sum;
-    }
-  }
+  if (ps_.isCount(1))
+    counts_[1] += countRuns<2>(sieve_);
+  if (ps_.isCount(2))
+    counts_[2] += countRuns<3>(sieve_);
+  if (ps_.isCount(3))
+    counts_[3] += countRuns<4>(sieve_);
+  if (ps_.isCount(4))
+    counts_[4] += countRuns<5>(sieve_);
+  if (ps_.isCount(5))
+    counts_[5] += countRuns<6>(sieve_);
 }
 
 /// Print primes to stdout
@@ -220,36 +220,46 @@ void CountPrintPrimes::printkTuplets()
   unsigned i = 1;
   uint64_t low = low_;
   charBuffer_.clear();
-  const uint8_t* sieve = (const uint8_t*) sieve_.data();
-  std::size_t sieveBytes = sieve_.size() * sizeof(uint64_t);
 
   while (!ps_.isPrint(i))
     i++;
 
-  for (std::size_t j = 0; j < sieveBytes; j++, low += 30)
+  for (std::size_t j = 0; j < sieve_.size(); j++, low += 8 * 30)
   {
-    for (auto* bitmask = bitmasks[i]; *bitmask <= sieve[j]; bitmask++)
+    uint64_t bits = to_littleendian(sieve_[j]);
+    uint64_t starts = bits & tupletStarts[i];
+
+    // Keep the start bits of runs of i + 1 adjacent 1 bits
+    for (unsigned k = 1; k <= i; k++)
+      starts &= bits >> k;
+
+    for (; starts != 0; starts &= starts - 1)
     {
-      if ((sieve[j] & *bitmask) == *bitmask)
+      // The i + 1 adjacent bits of the next prime k-tuplet
+      #if defined(HAS_CTZ64)
+        uint64_t tuplet = ((2ull << i) - 1) << ctz64(starts);
+      #else
+        // Fallback if CTZ instruction is not available
+        uint64_t lowBit = starts & ~(starts - 1);
+        uint64_t tuplet = lowBit * ((2ull << i) - 1);
+      #endif
+
+      charBuffer_.push_back('(');
+
+      for (; tuplet != 0; tuplet &= tuplet - 1)
       {
-        charBuffer_.push_back('(');
-        uint64_t bits = *bitmask;
+        uint64_t prime = nextPrime(tuplet, low);
+        append_prime_as_string(charBuffer_, prime);
 
-        for (; bits != 0; bits &= bits - 1)
+        if (tuplet & (tuplet - 1))
         {
-          uint64_t prime = nextPrime(bits, low);
-          append_prime_as_string(charBuffer_, prime);
-
-          if (bits & (bits - 1))
-          {
-            charBuffer_.push_back(',');
-            charBuffer_.push_back(' ');
-          }
-          else
-          {
-            charBuffer_.push_back(')');
-            charBuffer_.push_back('\n');
-          }
+          charBuffer_.push_back(',');
+          charBuffer_.push_back(' ');
+        }
+        else
+        {
+          charBuffer_.push_back(')');
+          charBuffer_.push_back('\n');
         }
       }
     }
