@@ -22,13 +22,11 @@ namespace config {
 ///
 constexpr uint64_t L1D_CACHE_BYTES = 32 << 10;
 
-/// Number of sieving primes per Bucket in EratMedium.cpp and
-/// EratBig.cpp. A larger number of primes per bucket slightly
-/// increases memory usage, but on the other hand decreases branch
-/// mispredictions. Note that doubling the bucket size may also
-/// double primesieve's memory usage for small n < 10^11 because of
-/// the EratMedium.cpp algorithm, which may deteriorate
-/// multi-threading performance for small n.
+/// Bucket size in bytes for EratSmall.cpp, EratMedium.cpp and
+/// EratBig.cpp. Larger buckets can reduce branch mispredictions
+/// and increase memory usage. For n < 10^11, doubling the bucket
+/// size may double memory usage in EratSmall and EratMedium and
+/// may reduce multi-threading performance.
 ///
 /// @pre BUCKET_BYTES must be a power of 2.
 ///
@@ -89,20 +87,26 @@ constexpr double FACTOR_SIEVESIZE = 2.0;
 /// sieving primes are processed in EratSmall.cpp and more sieving
 /// primes are processed in EratMedium.cpp.
 ///
-/// Using a larger FACTOR_ERATSMALL decreases the number of executed
-/// instructions, reduces the memory usage and thereby decreases cache
-/// misses but on the other hand increases branch mispredictions. In
-/// my tests using a smaller FACTOR_ERATSMALL often improved single
-/// thread performance, but decreased multi-threading performance. On
-/// newer CPUs a smaller FACTOR_ERATSMALL is often faster.
+/// If (L1D_CACHE_BYTES * FACTOR_ERATSMALL) exceeds the sieve array
+/// size in bytes, EratSmall uses sieving primes up to that size.
 ///
-/// @pre FACTOR_ERATSMALL >= 0 && <= 4.5
+/// When FACTOR_ERATSMALL is small fewer sieving primes are
+/// processed in EratSmall.cpp and more sieving primes are
+/// processed in EratMedium.cpp. Generally a larger FACTOR_ERATSMALL
+/// reduces the number of L1 cache misses, but also increases the
+/// number of executed instructions.
 ///
-constexpr double FACTOR_ERATSMALL = 0.2;
+/// @pre FACTOR_ERATSMALL >= 0
+///
+constexpr double FACTOR_ERATSMALL = 1.0;
 
 /// Sieving primes > (L1D_CACHE_BYTES * FACTOR_ERATSMALL)
 /// and <= (sieveSize in bytes * FACTOR_ERATMEDIUM)
 /// are processed in EratMedium.
+///
+/// The upper limit above is capped at sqrt(stop). EratMedium uses
+/// the aligned wheel for its primes up to half the sieve array
+/// size in bytes and the unaligned wheel for the rest.
 ///
 /// When FACTOR_ERATMEDIUM is small fewer sieving primes are
 /// processed in EratMedium.cpp and more sieving primes are
@@ -118,7 +122,7 @@ constexpr double FACTOR_ERATSMALL = 0.2;
 /// FACTOR_ERATMEDIUM <= ((2^23 - 7) * 30) / (2^23 * 6)
 /// FACTOR_ERATMEDIUM <= 4.99999582
 ///
-constexpr double FACTOR_ERATMEDIUM = 3.0;
+constexpr double FACTOR_ERATMEDIUM = 1.5;
 
 } // namespace config
 } // namespace

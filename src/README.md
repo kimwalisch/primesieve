@@ -20,37 +20,39 @@
   sieves the next segment. Erat uses the EratSmall, EratMedium and
   EratBig classes to cross-off multiples.
 
-* **EratSmall** is a segmented sieve of Eratosthenes algorithm with a
-  hard-coded modulo 30 wheel that skips multiples of 2, 3 and 5. This
-  algorithm is optimized for small sieving primes that have many multiples
-  in each segment. EratSmall is a further optimized implementation of
-  Achim Flammenkamp's algorithm
-  [[1]](https://github.com/kimwalisch/primesieve/tree/master/src#references).
+* **EratSmall** crosses off the multiples of small sieving primes in
+  L1-sized chunks using a modulo 30 wheel. Its sieving primes are aligned,
+  i.e. they always start at the first multiple of a wheel turn
+  ```prime * (30 * t + 1)```, and they are stored in one bucket list per
+  residue class (prime % 30). Hence the bit masks and offsets of a wheel
+  turn are compile-time constants. Each loop iteration crosses off a full
+  wheel turn of 8 multiples with a single bounds check and there is no
+  tail loop. The last wheel turn may cross off multiples in the overflow
+  area after the sieve array, which Erat::mergeOverflow() merges into the
+  next segment.
 
-* **EratMedium** is a segmented sieve of Eratosthenes algorithm with a
-  hard-coded modulo 30 wheel that skips multiples of 2, 3 and 5.
-  EratMedium is similar to EratSmall except that in EratMedium each sieving
-  prime is sorted (by its ```wheelIndex```) after the sieving step. When we
-  then iterate over the sorted sieving primes in the next segment the
-  initial indirect branch ```switch (wheelIndex)``` is predicted correctly
-  by the CPU which gives a speedup of about 20% for medium sieving
-  primes that have a few multiples per segment.
+* **EratMedium** crosses off the multiples of medium sieving primes.
+  Its sieving primes ≤ sieve size / 2 are aligned (like in EratSmall)
+  and stored in one bucket list per residue class. Larger sieving primes
+  are stored in a separate bucket list and crossed off using a
+  table-driven modulo 30 wheel with one bounds check per 8 multiples
+  and an unrolled tail that checks each remaining multiple.
 
 * **EratBig** is a segmented sieve of Eratosthenes algorithm with Tomás
   Oliveira's improvement for big sieving primes
-  [[2]](https://github.com/kimwalisch/primesieve/tree/master/src#references)
+  [[1]](https://github.com/kimwalisch/primesieve/tree/master/src#references)
   and a modulo 210 wheel that skips multiples of 2, 3, 5 and 7. The
   wheel is implemented using the precomputed ```wheel210``` lookup table.
   EratBig is optimized for big sieving primes that have very few
   multiples per segment.
 
 * **MemoryPool** is used to reduce the number of memory allocations in
-  ```EratMedium``` and ```EratBig```. Up to 1024 sieving primes are
-  stored in a bucket. Whenever the ```EratMedium``` and ```EratBig```
-  algorithms run out of buckets for storing sieving primes they request
-  a new bucket from the MemoryPool. The MemoryPool has a stock of
-  buckets and only when there are no more buckets in the stock the
-  MemoryPool will allocate new buckets.
+  ```EratSmall```, ```EratMedium``` and ```EratBig```. Each bucket holds
+  about 1000 sieving primes. Whenever the ```EratSmall```,
+  ```EratMedium``` and ```EratBig``` algorithms run out of buckets for
+  storing sieving primes they request a new bucket from the MemoryPool.
+  The MemoryPool has a stock of buckets and only when there are no more
+  buckets in the stock the MemoryPool will allocate new buckets.
 
 * **PreSieve** is used to pre-sieve multiples of small primes ≤ 163 to speed
   up the sieve of Eratosthenes. The ```PreSieveTables.hpp``` header contains
@@ -94,8 +96,6 @@
 
 # References
 
-1. Achim Flammenkamp, "The Art of Prime Sieving", 1998. <br/>
-   https://wwwhomes.uni-bielefeld.de/achim/prime_sieve.html
-2. Tomás Oliveira e Silva, "Fast implementation of the segmented
+1. Tomás Oliveira e Silva, "Fast implementation of the segmented
    sieve of Eratosthenes", 2002. <br/>
    http://www.ieeta.pt/~tos/software/prime_sieve.html

@@ -19,9 +19,9 @@
 
 namespace primesieve {
 
+class Bucket;
 class MemoryPool;
 class SievingPrime;
-class Bucket;
 
 /// EratMedium is an implementation of the segmented sieve of
 /// Eratosthenes optimized for medium sieving primes
@@ -30,23 +30,24 @@ class Bucket;
 class EratMedium : public Wheel30_t
 {
 public:
-  void init(uint64_t, uint64_t, MemoryPool&);
-  bool hasSievingPrimes() const { return !buckets_.empty(); }
+  void init(uint64_t, uint64_t, uint64_t, MemoryPool&);
+  bool hasSievingPrimes() const { return hasSievingPrimes_; }
   NOINLINE void crossOff(Vector<uint64_t>& sieve);
 private:
   uint64_t maxPrime_ = 0;
+  uint64_t maxAlignedPrime_ = 0;
+  bool hasSievingPrimes_ = false;
   MemoryPool* memoryPool_ = nullptr;
-  Vector<SievingPrime*> buckets_;
-  Vector<SievingPrime*> currentBuckets_;
+  /// Sieving primes > maxAlignedPrime_
+  SievingPrime* bucket_ = nullptr;
+  /// New sieving primes <= maxAlignedPrime_, not yet aligned
+  SievingPrime* newBucket_ = nullptr;
+  /// Aligned sieving primes, one bucket
+  /// list per residue class (prime % 30).
+  Array<SievingPrime*, 8> alignedBuckets_ = { };
   void storeSievingPrime(uint64_t, uint64_t, uint64_t);
-  NOINLINE void crossOff_7(uint8_t*, std::size_t, Bucket*);
-  NOINLINE void crossOff_11(uint8_t*, std::size_t, Bucket*);
-  NOINLINE void crossOff_13(uint8_t*, std::size_t, Bucket*);
-  NOINLINE void crossOff_17(uint8_t*, std::size_t, Bucket*);
-  NOINLINE void crossOff_19(uint8_t*, std::size_t, Bucket*);
-  NOINLINE void crossOff_23(uint8_t*, std::size_t, Bucket*);
-  NOINLINE void crossOff_29(uint8_t*, std::size_t, Bucket*);
-  NOINLINE void crossOff_31(uint8_t*, std::size_t, Bucket*);
+  void alignNewPrimes(uint8_t*, std::size_t);
+  static NOINLINE void crossOff(uint8_t*, std::size_t, Bucket&);
 };
 
 } // namespace

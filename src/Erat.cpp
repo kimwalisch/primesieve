@@ -23,6 +23,7 @@
 #include <stdint.h>
 #include <algorithm>
 #include <limits>
+#include <memory>
 
 namespace {
 
@@ -193,7 +194,24 @@ void Erat::initAlgorithms(uint64_t maxSieveBytes,
   segmentHigh_ = std::min(segmentHigh_, stop_);
 
   // ================================================================
-  // 9. Use tiny sieveBytes if possible
+  // 9. Overflow area for multiples beyond the end of the segment
+  // ================================================================
+
+  // The last wheel turn of an aligned sieving prime (see
+  // EratSmall.cpp) may cross off multiples up to prime bytes
+  // beyond the end of the sieve array into the overflow area,
+  // which is merged into the next segment. Hence aligned
+  // sieving primes must be <= sieveBytes. We only align
+  // EratMedium sieving primes <= sieveBytes / 2 because a
+  // larger overflow area causes more cache misses.
+  maxEratSmall_ = std::min(maxEratSmall_, sieveBytes);
+  uint64_t maxAlignedMedium = std::min(maxEratMedium_, sieveBytes / 2);
+  uint64_t maxAlignedPrime = std::max(maxEratSmall_, maxAlignedMedium);
+  overflowBytes_ = ceilDiv(maxAlignedPrime, sizeof(uint64_t)) * sizeof(uint64_t);
+  prevSieveBytes_ = 0;
+
+  // ================================================================
+  // 10. Use tiny sieveBytes if possible
   // ================================================================
 
   // If we are sieving just a single segment
@@ -206,19 +224,24 @@ void Erat::initAlgorithms(uint64_t maxSieveBytes,
     uint64_t dist = (stop_ - rem) - segmentLow_;
     sieveBytes = dist / 30 + 1;
     sieveBytes = ceilDiv(sieveBytes, sizeof(uint64_t)) * sizeof(uint64_t);
+    overflowBytes_ = ceilDiv(28 * maxAlignedPrime, 30);
+    overflowBytes_ = ceilDiv(overflowBytes_, sizeof(uint64_t)) * sizeof(uint64_t);
   }
 
   // ================================================================
-  // 10. Finally, initialize EratSmall, EratMedium & EratBig
+  // 11. Finally, initialize EratSmall, EratMedium & EratBig
   // ================================================================
 
   ASSERT(sieveBytes % sizeof(uint64_t) == 0);
+  ASSERT(overflowBytes_ % sizeof(uint64_t) == 0);
+
+  sieve_.reserve((sieveBytes + overflowBytes_) / sizeof(uint64_t));
   sieve_.resize(sieveBytes / sizeof(uint64_t));
 
   if (sqrtStop > PreSieve::getMaxPrime())
-    eratSmall_.init(stop_, l1CacheSize, maxEratSmall_);
+    eratSmall_.init(stop_, l1CacheSize, maxEratSmall_, memoryPool);
   if (sqrtStop > maxEratSmall_)
-    eratMedium_.init(stop_, maxEratMedium_, memoryPool);
+    eratMedium_.init(stop_, maxEratMedium_, maxAlignedMedium, memoryPool);
   if (sqrtStop > maxEratMedium_)
     eratBig_.init(stop_, sqrtStop, sieve_, memoryPool);
 }
@@ -241,6 +264,7 @@ void Erat::sieveSegment()
   if (segmentHigh_ < stop_)
   {
     preSieve();
+    mergeOverflow();
     crossOff();
 
     uint64_t dist = sieve_.size() * 240;
@@ -260,6 +284,7 @@ void Erat::sieveLastSegment()
   sieve_.resize(ceilDiv(sieveBytes, sizeof(uint64_t)));
 
   preSieve();
+  mergeOverflow();
   crossOff();
 
   // unset bits > stop
@@ -288,6 +313,34 @@ void Erat::preSieve()
     uint8_t* sieve = (uint8_t*) sieve_.data();
     sieve[0] &= unsetSmaller[rem];
   }
+}
+
+/// EratSmall and EratMedium cross off multiples beyond the
+/// end of the sieve array in the overflow area. Merge the
+/// previous segment's overflow area into the current
+/// segment (after pre-sieving) and reset the overflow area.
+///
+void Erat::mergeOverflow()
+{
+  uint64_t* sieve = sieve_.data();
+  std::size_t sieveSize = sieve_.size();
+  std::size_t overflowSize = overflowBytes_ / sizeof(uint64_t);
+  ASSERT(sieve_.capacity() >= sieveSize + overflowSize);
+
+  if (prevSieveBytes_)
+  {
+    // The previous segment's overflow area must not
+    // overlap with the current segment's 1st bytes.
+    ASSERT(overflowBytes_ <= prevSieveBytes_);
+    const uint64_t* overflow = sieve + prevSieveBytes_ / sizeof(uint64_t);
+    std::size_t size = std::min(overflowSize, sieveSize);
+
+    for (std::size_t i = 0; i < size; i++)
+      sieve[i] &= overflow[i];
+  }
+
+  std::uninitialized_fill_n(sieve + sieveSize, overflowSize, ~0ull);
+  prevSieveBytes_ = sieveSize * sizeof(uint64_t);
 }
 
 void Erat::crossOff()
