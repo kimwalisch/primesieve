@@ -45,12 +45,10 @@ struct WheelElement
   /// Bitmask used to unset the bit corresponding to the
   /// current multiple of a SievingPrime object.
   uint8_t unsetBit;
-  /// Factor used to calculate the next multiple of a sieving
-  /// prime that is not divisible by any of the wheel factors.
-  uint8_t nextMultipleFactor;
-  /// Overflow needed to correct the next multiple index
-  /// (due to sievingPrime = prime / 30)
-  uint8_t correct;
+  /// The byte offset to the next multiple is
+  /// sievingPrime * factor + add, where sievingPrime = prime / 30.
+  uint8_t factor;
+  uint8_t add;
   /// Used to get the next wheel index:
   /// wheelIndex = next;
   uint32_t next;
@@ -225,13 +223,14 @@ void EratBig::crossOff(uint8_t* sieve,
     std::size_t multipleIndex = prime->getMultipleIndex();
     std::size_t wheelIndex    = prime->getWheelIndex();
     std::size_t sievingPrime  = prime->getSievingPrime();
+    const auto& wheel = wheel210[wheelIndex];
 
     // Cross-off the current multiple (unset bit)
     // and calculate the next multiple.
-    sieve[multipleIndex] &= wheel210[wheelIndex].unsetBit;
-    multipleIndex += wheel210[wheelIndex].nextMultipleFactor * sievingPrime;
-    multipleIndex += wheel210[wheelIndex].correct;
-    wheelIndex = wheel210[wheelIndex].next;
+    sieve[multipleIndex] &= wheel.unsetBit;
+    multipleIndex += wheel.factor * sievingPrime;
+    multipleIndex += wheel.add;
+    wheelIndex = wheel.next;
     std::size_t segment = multipleIndex >> log2SieveBytes;
     multipleIndex &= moduloSieveBytes;
 

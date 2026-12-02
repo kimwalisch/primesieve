@@ -21,10 +21,11 @@ namespace primesieve {
 
 /// The WheelInit data structure is used to calculate the
 /// first multiple >= start of each sieving prime.
+/// Multiply factor by prime to advance to that multiple.
 ///
 struct WheelInit
 {
-  uint8_t nextMultipleFactor;
+  uint8_t factor;
   uint8_t wheelIndex;
 };
 
@@ -68,8 +69,8 @@ public:
 
     // calculate the next multiple of prime that is not
     // divisible by any of the wheel's factors
-    uint64_t nextMultipleFactor = INIT[quotient % MODULO].nextMultipleFactor;
-    uint64_t nextMultiple = prime * nextMultipleFactor;
+    const auto& wheel = INIT[quotient % MODULO];
+    uint64_t nextMultiple = prime * wheel.factor;
     if (nextMultiple > stop_ - multiple)
       return;
 
@@ -84,7 +85,7 @@ public:
     #endif
 
     uint64_t multipleIndex = (multiple - segmentLow) / 30;
-    uint64_t wheelIndex = wheelOffsets_[prime % 30] + INIT[quotient % MODULO].wheelIndex;
+    uint64_t wheelIndex = wheelOffsets_[prime % 30] + wheel.wheelIndex;
     storeSievingPrime(prime, multipleIndex, wheelIndex);
   }
 
