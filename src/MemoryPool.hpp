@@ -1,7 +1,7 @@
 ///
 /// @file  MemoryPool.hpp
 ///
-/// Copyright (C) 2025 Kim Walisch, <kim.walisch@gmail.com>
+/// Copyright (C) 2026 Kim Walisch, <kim.walisch@gmail.com>
 ///
 /// This file is distributed under the BSD License. See the COPYING
 /// file in the top level directory.
@@ -32,6 +32,8 @@ private:
   Bucket* stock_ = nullptr;
   /// Number of buckets to allocate
   std::size_t count_ = 0;
+  /// Total number of allocated buckets
+  std::size_t totalCount_ = 0;
   /// Pointers of allocated buckets
   Vector<Vector<char>> memory_;
 };

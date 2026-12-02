@@ -33,14 +33,17 @@ void MemoryPool::updateAllocCount()
     memory_.reserve(64);
   }
 
-  // Gradual growth balances allocation frequency
-  // with unused capacity. The minimum increase
-  // includes one extra bucket for alignment.
-  std::size_t n1 = 9 + 1;
-  std::size_t n2 = count_ / 8;
+  // Sieving up to 10^10 usually needs <= 32 buckets:
+  // about 10 each for EratSmall, SievingPrimes' EratSmall
+  // and EratMedium, plus a few when multi-threading.
+  // Hence the first 3 allocations provide 10, 10 and 12
+  // buckets, then we grow by 1/8 of the total. Each
+  // allocation includes one extra bucket for alignment.
+  std::size_t minCount = (memory_.size() == 2) ? 12 : 10;
+  std::size_t growth = totalCount_ / 8;
   std::size_t maxCount = config::MAX_ALLOC_BYTES / sizeof(Bucket);
 
-  count_ += std::max(n1, n2);
+  count_ = std::max(minCount, growth) + 1;
   count_ = std::min(count_, maxCount);
 }
 
@@ -58,6 +61,7 @@ void MemoryPool::allocateBuckets()
     throw primesieve_error("MemoryPool: failed to align memory!");
 
   count_ = bytes / sizeof(Bucket);
+  totalCount_ += count_;
   initBuckets(ptr);
 }
 
