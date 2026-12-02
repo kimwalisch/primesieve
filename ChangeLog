@@ -1,6 +1,7 @@
-Changes in version 13.0, 01/12/2026
+Changes in version 13.0, 02/12/2026
 ===================================
 
+* Mod30Wheel.hpp: Unroll the loop that crosses off multiples in alignSievingPrime().
 * CountPrintPrimes.cpp: Count prime k-tuplets using popcnt instead of lookup tables.
 * CountPrintPrimes.cpp: Print prime k-tuplets by processing 64 bits at once.
 * EratSmall.cpp: Store sieving primes in bucket lists to reduce memory allocations.

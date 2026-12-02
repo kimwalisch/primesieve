@@ -142,8 +142,13 @@ ALWAYS_INLINE bool alignSievingPrime(uint8_t* sieve,
     std::size_t sievingPrime = prime.getSievingPrime();
     const Mod30Wheel& wheel = wheel30[wheelIndex];
 
-    for (std::size_t k = 0; k < remaining; k++)
-      sieve[i + sievingPrime * wheel.factor[k] + wheel.add[k]] &= wheel.unsetBit[k];
+    sieve[i] &= wheel.unsetBit[0];
+    sieve[i + sievingPrime * wheel.factor[1] + wheel.add[1]] &= wheel.unsetBit[1];
+    sieve[i + sievingPrime * wheel.factor[2] + wheel.add[2]] &= wheel.unsetBit[2];
+    sieve[i + sievingPrime * wheel.factor[3] + wheel.add[3]] &= wheel.unsetBit[3];
+    sieve[i + sievingPrime * wheel.factor[4] + wheel.add[4]] &= wheel.unsetBit[4];
+    sieve[i + sievingPrime * wheel.factor[5] + wheel.add[5]] &= wheel.unsetBit[5];
+    sieve[i + sievingPrime * wheel.factor[6] + wheel.add[6]] &= wheel.unsetBit[6];
 
     // 1st multiple of the next wheel turn
     i += sievingPrime * wheel.factor[remaining] + wheel.add[remaining];
