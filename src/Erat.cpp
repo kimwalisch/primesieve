@@ -197,18 +197,18 @@ void Erat::initAlgorithms(uint64_t maxSieveBytes,
   // 9. Overflow area for multiples beyond the end of the segment
   // ================================================================
 
-  // The last wheel turn of an aligned sieving prime (see
-  // EratSmall.cpp) may cross off multiples up to prime bytes
-  // beyond the end of the sieve array into the overflow area,
-  // which is merged into the next segment. Hence aligned
-  // sieving primes must be <= sieveBytes. We only align
-  // EratMedium sieving primes <= sieveBytes / 2 because a
-  // larger overflow area causes more cache misses.
+  // A modulo 30 wheel turn spans 28 * prime integers.
+  // Each sieve byte covers 30 integers, so the last turn
+  // can use up to ceil(28 * prime / 30) overflow bytes.
+  // The overflow is merged into the next segment. Cap
+  // aligned sieving primes at sieveBytes so it fits in
+  // one full segment, and at sieveBytes / 2 for
+  // EratMedium to reduce cache misses.
   maxEratSmall_ = std::min(maxEratSmall_, sieveBytes);
   uint64_t maxAlignedMedium = std::min(maxEratMedium_, sieveBytes / 2);
   uint64_t maxAlignedPrime = std::max(maxEratSmall_, maxAlignedMedium);
-  overflowBytes_ = ceilDiv(maxAlignedPrime, sizeof(uint64_t)) * sizeof(uint64_t);
-  prevSieveBytes_ = 0;
+  overflowBytes_ = ceilDiv(28 * maxAlignedPrime, 30);
+  overflowBytes_ = ceilDiv(overflowBytes_, sizeof(uint64_t)) * sizeof(uint64_t);
 
   // ================================================================
   // 10. Use tiny sieveBytes if possible
@@ -224,8 +224,6 @@ void Erat::initAlgorithms(uint64_t maxSieveBytes,
     uint64_t dist = (stop_ - rem) - segmentLow_;
     sieveBytes = dist / 30 + 1;
     sieveBytes = ceilDiv(sieveBytes, sizeof(uint64_t)) * sizeof(uint64_t);
-    overflowBytes_ = ceilDiv(28 * maxAlignedPrime, 30);
-    overflowBytes_ = ceilDiv(overflowBytes_, sizeof(uint64_t)) * sizeof(uint64_t);
   }
 
   // ================================================================
