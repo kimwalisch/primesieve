@@ -125,12 +125,12 @@ constexpr primesieve::Array<uint8_t, 64> wheel30Residue =
 
 /// Align a new sieving prime to the start of a wheel turn.
 /// To avoid branches, we always cross off 7 multiples: the
-/// remaining multiples of its current wheel turn and up to 6
-/// multiples of the next one, which crossOffAligned() crosses
-/// off again. These 7 multiples span <= 24 * prime integers,
-/// less than a full wheel turn (28 * prime), hence they fit
-/// into the overflow area. Returns false if its next
-/// multiple is located in a later segment.
+/// remaining multiples of its current wheel turn and up to
+/// 6 multiples of the next one, which crossOffAligned()
+/// crosses off again. These 7 multiples span <= 24 * prime
+/// integers, less than a full wheel turn (28 * prime),
+/// hence they fit into the overflow area. Returns false if
+/// its next multiple is located in a later segment.
 ///
 ALWAYS_INLINE bool alignSievingPrime(uint8_t* sieve,
                                      std::size_t sieveBytes,
