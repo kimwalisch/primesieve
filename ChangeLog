@@ -3,7 +3,7 @@ Changes in version 13.0, 02/12/2026
 
 * MemoryPool.cpp: Allocate 10, 10 and 12 buckets first to reduce memory usage.
 * EratBig.cpp, Wheel.hpp: Use consistent factor and add names for wheel entries.
-* Mod30Wheel.hpp: Unroll the loop that crosses off multiples in alignSievingPrime().
+* Mod30Wheel.hpp: Cross off 7 multiples without branches in alignSievingPrime().
 * CountPrintPrimes.cpp: Count prime k-tuplets using popcnt instead of lookup tables.
 * CountPrintPrimes.cpp: Print prime k-tuplets by processing 64 bits at once.
 * EratSmall.cpp: Store sieving primes in bucket lists to reduce memory allocations.
