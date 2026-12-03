@@ -1,6 +1,7 @@
-Changes in version 13.0, 02/12/2026
+Changes in version 13.0, 03/12/2026
 ===================================
 
+* ParallelSieve.cpp: Stop creating threads once the first thread has finished.
 * MemoryPool.cpp: Allocate 10, 10 and 12 buckets first to reduce memory usage.
 * EratBig.cpp, Wheel.hpp: Use consistent factor and add names for wheel entries.
 * Mod30Wheel.hpp: Cross off 7 multiples without branches in alignSievingPrime().

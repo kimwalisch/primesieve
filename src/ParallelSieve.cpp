@@ -166,6 +166,7 @@ void ParallelSieve::sieve()
     uint64_t iters = ((dist - 1) / threadDist) + 1;
     threads = inBetween(1, threads, iters);
     INDETERMINATE RelaxedAtomic<uint64_t> a(0);
+    std::atomic<bool> finished{false};
 
     // Each thread executes 1 task
     auto task = [&]()
@@ -189,14 +190,22 @@ void ParallelSieve::sieve()
         counts += ps.getCounts();
       }
 
+      if (!finished.load(std::memory_order_relaxed))
+        finished.store(true, std::memory_order_relaxed);
+
       return counts;
     };
 
     Vector<std::future<counts_t>> futures;
-    futures.reserve(threads);
+    futures.reserve(threads - 1);
 
-    for (int t = 0; t < threads; t++)
+    // Main thread creates worker threads
+    for (int t = 0; t < threads - 1 && !finished.load(std::memory_order_relaxed); t++)
       futures.emplace_back(std::async(std::launch::async, task));
+
+    // Main thread joins the computation
+    if (!finished.load(std::memory_order_relaxed))
+      counts_ += task();
 
     for (auto& f : futures)
       counts_ += f.get();
