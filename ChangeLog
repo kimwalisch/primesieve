@@ -1,6 +1,7 @@
 Changes in version 13.0, 04/12/2026
 ===================================
 
+* build_clang_arm64.ps1: Update to LLVM/Clang 23.1.7, MSVC STL requires Clang >= 22.
 * Mod30Wheel.hpp, Erat.cpp: Start wheel turns at 7, shrinks overflow area by 14%.
 * ParallelSieve.cpp: Stop creating threads once the first thread has finished.
 * MemoryPool.cpp: Allocate 10, 10 and 12 buckets first to reduce memory usage.

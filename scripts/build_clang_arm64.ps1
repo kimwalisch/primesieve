@@ -3,7 +3,7 @@ $ErrorActionPreference = "Stop"
 
 # Configuration ######################################################
 
-$LLVM_VER    = "21.1.8"
+$LLVM_VER    = "23.1.7"
 $BUILD_DIR   = Join-Path (Get-Location) "build-release"
 $LLVM_DIR    = Join-Path $BUILD_DIR "clang+llvm-$LLVM_VER-aarch64-pc-windows-msvc"
 $URL_LLVM    = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$LLVM_VER/clang+llvm-$LLVM_VER-aarch64-pc-windows-msvc.tar.xz"
@@ -23,10 +23,10 @@ function Download-File ($Url, $Dest) {
 
 # Setup LLVM #########################################################
 
-# LLVM/Clang 20.1.6 is installed by default on the windows-11-arm
-# GitHub Actions CI instance. However, that version is unable to
-# compile our ARM SVE code. Hence we download LLVM/Clang 21 which
-# has no problem compiling our code.
+# The LLVM/Clang installed by default on the windows-11-arm GitHub
+# Actions CI instance is too old: LLVM/Clang 20 is unable to compile
+# our ARM SVE code and the MSVC STL of Visual Studio 18 (MSVC 14.52)
+# requires Clang >= 22. Hence we download a recent LLVM/Clang.
 
 Download-File $URL_LLVM "$BUILD_DIR\llvm.tar.xz"
 
