@@ -197,9 +197,9 @@ void Erat::initAlgorithms(uint64_t maxSieveBytes,
   // 9. Overflow area for multiples beyond the end of the segment
   // ================================================================
 
-  // A modulo 30 wheel turn spans 28 * prime integers.
+  // A modulo 30 wheel turn spans 24 * prime integers.
   // Each sieve byte covers 30 integers, so the last turn
-  // can use up to ceil(28 * prime / 30) overflow bytes.
+  // can use up to ceil(24 * prime / 30) overflow bytes.
   // The overflow is merged into the next segment. Cap
   // aligned sieving primes at sieveBytes so it fits in
   // one full segment, and at sieveBytes / 2 for
@@ -207,7 +207,7 @@ void Erat::initAlgorithms(uint64_t maxSieveBytes,
   maxEratSmall_ = std::min(maxEratSmall_, sieveBytes);
   uint64_t maxAlignedMedium = std::min(maxEratMedium_, sieveBytes / 2);
   uint64_t maxAlignedPrime = std::max(maxEratSmall_, maxAlignedMedium);
-  overflowBytes_ = ceilDiv(28 * maxAlignedPrime, 30);
+  overflowBytes_ = ceilDiv(24 * maxAlignedPrime, 30);
   overflowBytes_ = ceilDiv(overflowBytes_, sizeof(uint64_t)) * sizeof(uint64_t);
 
   // ================================================================

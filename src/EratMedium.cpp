@@ -3,7 +3,7 @@
 /// @brief  EratMedium is a segmented sieve of Eratosthenes
 ///         implementation optimized for medium sieving primes. It
 ///         uses a modulo 30 wheel, a wheel turn crosses off the 8
-///         multiples prime * (30 * t + { 1, 7, 11, 13, 17, 19, 23, 29 })
+///         multiples prime * (30 * t + { 7, 11, 13, 17, 19, 23, 29, 31 })
 ///         which span less than prime bytes in the sieve array.
 ///
 ///         Sieving primes <= maxAlignedPrime are aligned, i.e. their

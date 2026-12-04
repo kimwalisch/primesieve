@@ -88,7 +88,7 @@ efficiently uses the CPU's multi level cache hierarchy.
 
 Each iteration of primesieve's inner sieving loop crosses off the 8
 multiples of one wheel turn, i.e. the multiples
-prime * (30 * t + { 1, 7, 11, 13, 17, 19, 23, 29 }). The sieving primes
+prime * (30 * t + { 7, 11, 13, 17, 19, 23, 29, 31 }). The sieving primes
 are grouped by their residue class (prime % 30) and their next multiple
 is always the first multiple of a wheel turn. Hence the 8 bit masks are
 compile-time constants and only the first multiple of each wheel turn
@@ -103,19 +103,19 @@ multiple) in the sieve array.
 ```asm
 ; primesieve inner sieving loop (for sieving primes with prime % 30 = 11)
 ; Uses only 12 instructions (x86-64) to cross-off the next 8 multiples
-.L159:
-    andb    $-3, (%rax,%r8)
-    andb    $-9, 2(%rdx,%r13)
-    andb    $127, 3(%rdx)
-    andb    $-33, 4(%rdx,%r11,2)
-    andb    $-2, 6(%rbx,%r8)
-    addq    %r14, %r8
-    andb    $-65, 6(%rdx,%r11,8)
-    andb    $-5, 8(%rdx,%rbp)
-    andb    $-17, 10(%rdx,%r12)
-    addq    %r14, %rdx
-    cmpq    %rcx, %r8
-    jb      .L159
+.L52:
+    andb    $-9, (%rax,%rsi)
+    andb    $127, (%rdx)
+    andb    $-33, 1(%rdx,%r8,2)
+    andb    $-2, 3(%rdx,%r14,2)
+    andb    $-65, 3(%rdx,%r8,8)
+    andb    $-5, 6(%rbx,%rsi)
+    addq    %rbp, %rsi
+    andb    $-17, 7(%rdx,%r12,2)
+    andb    $-3, 8(%rdx,%r11,4)
+    addq    %rbp, %rdx
+    cmpq    %rcx, %rsi
+    jb      .L52
 ```
 
 # References

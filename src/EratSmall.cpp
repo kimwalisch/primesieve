@@ -5,7 +5,7 @@
 ///         many multiples per segment. It crosses off multiples in
 ///         chunks that fit in the L1 data cache using a modulo 30
 ///         wheel. A wheel turn crosses off the 8 multiples
-///         prime * (30 * t + { 1, 7, 11, 13, 17, 19, 23, 29 })
+///         prime * (30 * t + { 7, 11, 13, 17, 19, 23, 29, 31 })
 ///         which span less than prime bytes in the sieve array.
 ///
 ///         The sieving primes are aligned, i.e. their next multiple

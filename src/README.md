@@ -23,7 +23,7 @@
 * **EratSmall** crosses off the multiples of small sieving primes in
   L1-sized chunks using a modulo 30 wheel. Its sieving primes are aligned,
   i.e. they always start at the first multiple of a wheel turn
-  ```prime * (30 * t + 1)```, and they are stored in one bucket list per
+  ```prime * (30 * t + 7)```, and they are stored in one bucket list per
   residue class (prime % 30). Hence the bit masks and offsets of a wheel
   turn are compile-time constants. Each loop iteration crosses off a full
   wheel turn of 8 multiples with a single bounds check and there is no
