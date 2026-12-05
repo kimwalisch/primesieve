@@ -227,12 +227,14 @@ jobs:
           cd emsdk
           ./emsdk install latest
           ./emsdk activate latest
+      # emsdk latest may pair Emscripten with the next binaryen version,
+      # em++ then warns "unexpected binaryen version" when linking.
       - name: Configure (CMake)
         run: |
           source $GITHUB_WORKSPACE/emsdk/emsdk_env.sh
           mkdir build
           cd build
-          emcmake cmake .. -DCMAKE_BUILD_TYPE=${{matrix.config}} -DCMAKE_CXX_FLAGS="-Wall -Wextra -pedantic -Werror"
+          emcmake cmake .. -DCMAKE_BUILD_TYPE=${{matrix.config}} -DCMAKE_CXX_FLAGS="-Wall -Wextra -pedantic -Werror -Wno-error=version-check"
       - name: Build (emmake make)
         run: |
           source $GITHUB_WORKSPACE/emsdk/emsdk_env.sh
