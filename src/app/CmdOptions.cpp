@@ -30,6 +30,7 @@
 #include <cstddef>
 #include <cctype>
 #include <exception>
+#include <limits>
 #include <map>
 #include <stdint.h>
 #include <string>
@@ -275,6 +276,9 @@ void CmdOptions::optionDistance(Option& opt)
 
   if (!numbers.empty())
     start = numbers[0];
+
+  if (val > std::numeric_limits<uint64_t>::max() - start)
+    throw primesieve_error("START + DIST must be <= 2^64-1");
 
   numbers.push_back(start + val);
 }
