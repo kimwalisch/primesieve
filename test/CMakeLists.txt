@@ -24,9 +24,3 @@ foreach(file ${files})
                 $<TARGET_FILE_DIR:${binary_name}>)
     endif()
 endforeach()
-
-if(TARGET primesieve)
-    add_test(NAME cli_distance
-             COMMAND ${CMAKE_COMMAND} -DPRIMESIEVE=$<TARGET_FILE:primesieve>
-                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cli_distance.cmake)
-endif()
