@@ -28,12 +28,6 @@
 
 namespace {
 
-template <typename T>
-T logarithm(T x)
-{
-  return std::log(x);
-}
-
 /// Precomputed values of the Riemann Zeta function.
 /// Used in the calculation of the Riemann R function.
 /// These values are calculated up to a precision of 128 bits.
@@ -184,8 +178,8 @@ T initialNthPrimeApprox(T x)
   else if (x < 3)
     return 3;
 
-  T logx = logarithm(x);
-  T loglogx = logarithm(logx);
+  T logx = std::log(x);
+  T loglogx = std::log(logx);
   T t = logx + (loglogx / 2);
 
   if (x > 1600)
@@ -276,7 +270,7 @@ T RiemannR_inverse_newton(T x)
     // f(t) = RiemannR(t) - x
     // RiemannR(t) ~ li(t), hence f'(t) = li'(t) = 1 / log(t)
     // term = (RiemannR(t) - x) / li'(t) = (RiemannR(t) - x) * log(t)
-    T logt = logarithm(t);
+    T logt = std::log(t);
     T term = (RiemannR(t, logt) - x) * logt;
     T size = (term < 0) ? -term : term;
     T next = t - term;
@@ -295,7 +289,7 @@ T RiemannR_inverse_newton(T x)
 template <typename T, typename Int>
 Int RiemannR_series(Int x)
 {
-  return Int(RiemannR(T(x), logarithm(T(x))));
+  return Int(RiemannR(T(x), std::log(T(x))));
 }
 
 template <typename T, typename Int>
@@ -344,9 +338,9 @@ namespace primesieve {
 long double RiemannR(long double x)
 {
   if (x > double_limit)
-    return ::RiemannR(x, logarithm(x));
+    return ::RiemannR(x, std::log(x));
   else
-    return ::RiemannR((double) x, logarithm((double) x));
+    return ::RiemannR((double) x, std::log((double) x));
 }
 
 long double RiemannR_inverse(long double x)
