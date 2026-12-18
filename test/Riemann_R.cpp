@@ -98,6 +98,18 @@ int main()
           (uint64_t) RiemannR_inverse((long double) y + 1) >= x);
   }
 
+  {
+    // RiemannR(6.1e15) = 172721539970112.368401
+    uint64_t x = 6100000000000000;
+    uint64_t y = 172721539970112;
+    std::cout << "RiemannR(" << x << ") = " << (uint64_t) RiemannR((long double) x);
+    check((uint64_t) RiemannR((long double) x) == y);
+
+    std::cout << "RiemannR_inverse(" << y << ") = " << (uint64_t) RiemannR_inverse((long double) y);
+    check((uint64_t) RiemannR_inverse((long double) y) < x &&
+          (uint64_t) RiemannR_inverse((long double) y + 1) >= x);
+  }
+
   // Sanity checks for tiny values of RiemannR(x)
   for (x = 0; x < 10000; x++)
   {

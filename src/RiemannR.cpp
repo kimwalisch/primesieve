@@ -2,16 +2,16 @@
 /// @file   RiemannR.cpp
 /// @brief  This file contains an implementation of the Riemann R
 ///         function which is a very accurate approximation of PrimePi(x).
-///         The accuracy of this implementation depends on the width of
-///         the long double type. If the long double type has 80 bits (e.g.
-///         Linux) then RiemannR(x) is accurate up to 1e15, if the long
-///         double type has 64 bits (e.g. MSVC & macOS) then RiemannR(x)
-///         is accurate up to 1e12. This implementation could be made
-///         more accurate using the non standard __float128 type, but for
-///         primesieve's purpose speed is more important than accuracy.
+///         The accuracy depends on the precision of long double and
+///         the accuracy of the system's logarithm function.
+///
+///         This implementation could be made more accurate using the
+///         non standard __float128 type, but for primesieve's purpose
+///         speed is more important than accuracy.
 ///
 ///         More details about this Riemann R function implementation:
 ///         https://github.com/kimwalisch/primesieve/pull/144
+///         https://github.com/kimwalisch/primecount/issues/63
 ///
 /// Copyright (C) 2026 Kim Walisch, <kim.walisch@gmail.com>
 /// Copyright (C) 2024 @nipzu, https://github.com/nipzu
@@ -29,11 +29,11 @@
 namespace {
 
 /// Precomputed values of the Riemann Zeta function.
-/// Used in the calculation of the Riemann R function and its derivative.
+/// Used in the calculation of the Riemann R function.
 /// These values are calculated up to a precision of 128 bits.
 /// Mathematica: Table[NumberForm[SetPrecision[Zeta[k], 45], {40, 39}], {k, 0, 127}]
 ///
-const primesieve::Array<long double, 128> zeta =
+constexpr primesieve::Array<long double, 128> zeta =
 {
  -0.500000000000000000000000000000000000000L,
   std::numeric_limits<long double>::max(), // Unused zeta(1) placeholder
@@ -173,11 +173,9 @@ const primesieve::Array<long double, 128> zeta =
 template <typename T>
 T initialNthPrimeApprox(T x)
 {
-  if (x < 1)
-    return 0;
-  else if (x >= 1 && x < 2)
+  if (x < 2)
     return 2;
-  else if (x >= 2 && x < 3)
+  else if (x < 3)
     return 3;
 
   T logx = std::log(x);
@@ -192,61 +190,78 @@ T initialNthPrimeApprox(T x)
   return x * t;
 }
 
-/// Calculate the Riemann R function which is a very accurate
-/// approximation of the number of primes below x.
+constexpr int gram_scale = 128;
+
+/// Subtract (x - 1) / log(x) = 1 + sum_{k>=1} log(x)^k / (k + 1)!
+/// from the Gram series. This leaves a much smaller correction,
+/// reducing the effect of rounding errors in log(x) and its powers.
+/// Use powers of log(x) / 128 to keep both powers and coefficients
+/// in range and move the factorial divisions out of the loop.
+///
+template <typename T, typename F>
+constexpr auto gram_coefficients(const primesieve::Array<F, 128>& zeta_)
+{
+  // For 0 <= log(x) <= 100, the exponential series tail starting
+  // at k = 256 is less than 1e-38 times x.
+  primesieve::Array<T, 256> coeff{};
+  F factor = 1;
+
+  for (unsigned k = 1; k < coeff.size(); k++)
+  {
+    F z = k + 1 < zeta_.size() ? zeta_[k + 1] : 1;
+    factor *= gram_scale / F(k);
+    coeff[k] = T(factor * (1 / (k * z) - 1 / F(k + 1)));
+  }
+
+  return coeff;
+}
+
+/// Calculate the Riemann R function which is a very
+/// accurate approximation of the number of primes <= x.
 /// http://mathworld.wolfram.com/RiemannPrimeCountingFunction.html
 /// The calculation is done with the Gram series:
 /// RiemannR(x) = 1 + \sum_{k=1}^{∞} ln(x)^k / (zeta(k + 1) * k * k!)
 ///
 template <typename T>
-T RiemannR(T x)
+T RiemannR(T x, T logx)
 {
   if (x < T(1e-5))
     return 0;
+  if (x == 1)
+    return 1;
 
-  T epsilon = std::numeric_limits<T>::epsilon();
-  T sum = 1;
+  static const auto coeff = gram_coefficients<T>(zeta);
+  T sum = 0;
   T term = 1;
-  T logx = std::log(x);
+  T t = logx / gram_scale;
 
-  // The condition k < ITERS is required in case the computation
-  // does not converge. This happened on Linux i386 where
-  // the precision of the libc math functions is very limited.
-  for (unsigned k = 1; k < 1000; k++)
+  for (unsigned k = 1; k < coeff.size(); k++)
   {
-    term *= logx / k;
+    term *= t;
     T old_sum = sum;
-
-    if (k + 1 < zeta.size())
-      sum += term / (T(zeta[k + 1]) * k);
-    else
-      // For k >= 127, approximate zeta(k + 1) by 1
-      sum += term / k;
+    sum += term * coeff[k];
 
     // Not converging anymore
-    if (std::abs(sum - old_sum) <= epsilon)
+    if (sum == old_sum)
       break;
   }
 
-  return sum;
+  return (x - 1) / logx + sum;
 }
 
-/// Calculate the inverse Riemann R function which is a very
-/// accurate approximation of the nth prime.
+/// Calculate the inverse Riemann R function which is a
+/// very accurate approximation of the nth prime.
 /// This implementation computes RiemannR^-1(x) = t as the zero of the
 /// function f(t) = RiemannR(t) - x using the Newton–Raphson method.
 /// https://en.wikipedia.org/wiki/Newton%27s_method
 ///
 template <typename T>
-T RiemannR_inverse(T x)
+T RiemannR_inverse_newton(T x)
 {
-  if (x < 1)
-    return 0;
-
   T t = initialNthPrimeApprox(x);
-  T old_term = std::numeric_limits<T>::max();
+  T old_term = 0;
 
-  // The condition i < ITERS is required in case the computation
+  // The condition i < 10 is required in case the computation
   // does not converge. This happened on Linux i386 where
   // the precision of the libc math functions is very limited.
   for (int i = 0; i < 10; i++)
@@ -255,17 +270,65 @@ T RiemannR_inverse(T x)
     // f(t) = RiemannR(t) - x
     // RiemannR(t) ~ li(t), hence f'(t) = li'(t) = 1 / log(t)
     // term = (RiemannR(t) - x) / li'(t) = (RiemannR(t) - x) * log(t)
-    T term = (RiemannR(t) - x) * std::log(t);
+    T logt = std::log(t);
+    T term = (RiemannR(t, logt) - x) * logt;
+    T size = (term < 0) ? -term : term;
+    T next = t - term;
 
     // Not converging anymore
-    if (std::abs(term) >= std::abs(old_term))
+    if (next == t || (i > 0 && size >= old_term))
       break;
 
-    t -= term;
-    old_term = term;
+    t = next;
+    old_term = size;
   }
 
   return t;
+}
+
+template <typename T, typename Int>
+Int RiemannR_series(Int x)
+{
+  return Int(RiemannR(T(x), std::log(T(x))));
+}
+
+template <typename T, typename Int>
+Int RiemannR_inverse_overflow_check(Int x)
+{
+  T result = RiemannR_inverse_newton(T(x));
+  constexpr Int max_value = std::numeric_limits<Int>::max();
+
+  // Converting the maximum to floating point may round it up
+  if (result >= T(max_value))
+    return max_value;
+
+  return Int(result);
+}
+
+constexpr int64_t double_limit = 100000000;
+
+template <typename Int>
+Int RiemannR(Int x)
+{
+  if (x < 1)
+    return 0;
+
+  if (x > double_limit)
+    return RiemannR_series<long double>(x);
+  else
+    return RiemannR_series<double>(x);
+}
+
+template <typename Int>
+Int RiemannR_inverse(Int x)
+{
+  if (x < 1)
+    return 0;
+
+  if (x > double_limit)
+    return RiemannR_inverse_overflow_check<long double>(x);
+  else
+    return RiemannR_inverse_overflow_check<double>(x);
 }
 
 } // namespace
@@ -274,18 +337,24 @@ namespace primesieve {
 
 long double RiemannR(long double x)
 {
-  if (x <= 1e8)
-    return ::RiemannR((double) x);
+  if (x < 1e-5)
+    return 0;
+
+  if (x > double_limit)
+    return ::RiemannR(x, std::log(x));
   else
-    return ::RiemannR((long double) x);
+    return ::RiemannR((double) x, std::log((double) x));
 }
 
 long double RiemannR_inverse(long double x)
 {
-  if (x <= 1e8)
-    return ::RiemannR_inverse((double) x);
+  if (x < 1)
+    return 0;
+
+  if (x > double_limit)
+    return RiemannR_inverse_newton(x);
   else
-    return ::RiemannR_inverse((long double) x);
+    return RiemannR_inverse_newton((double) x);
 }
 
 /// primePiApprox(x) is a very accurate approximation of PrimePi(x)
@@ -297,7 +366,7 @@ long double RiemannR_inverse(long double x)
 ///
 uint64_t primePiApprox(uint64_t x)
 {
-  return (uint64_t) RiemannR((long double) x);
+  return ::RiemannR(x);
 }
 
 /// nthPrimeApprox(n) is a very accurate approximation of the nth
@@ -307,13 +376,7 @@ uint64_t primePiApprox(uint64_t x)
 ///
 uint64_t nthPrimeApprox(uint64_t n)
 {
-  auto res = RiemannR_inverse((long double) n);
-
-  // Prevent 64-bit integer overflow
-  if (res > (long double) std::numeric_limits<uint64_t>::max())
-    return std::numeric_limits<uint64_t>::max();
-
-  return (uint64_t) res;
+  return ::RiemannR_inverse(n);
 }
 
 } // namespace
