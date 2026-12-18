@@ -337,6 +337,9 @@ namespace primesieve {
 
 long double RiemannR(long double x)
 {
+  if (x < 1e-5)
+    return 0;
+
   if (x > double_limit)
     return ::RiemannR(x, std::log(x));
   else
