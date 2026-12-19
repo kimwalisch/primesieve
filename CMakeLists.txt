@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.9...4.2)
 
 project(primesieve
-        VERSION 13.0
+        VERSION 13.1
         LANGUAGES CXX)
 
 # Build options ######################################################
