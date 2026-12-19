@@ -60,7 +60,7 @@ uint64_t PrimeSieve::nthPrime(int64_t n, uint64_t start)
 
   setStart(start);
   auto t1 = std::chrono::steady_clock::now();
-  uint64_t nApprox = checkedAdd(primePiApprox(start), n);
+  uint64_t nApprox = saturatingAdd(primePiApprox(start), n);
   nApprox = std::min(nApprox, max_n);
   uint64_t primeApprox = nthPrimeApprox(nApprox);
   primeApprox = std::max(primeApprox, start);
@@ -75,7 +75,7 @@ uint64_t PrimeSieve::nthPrime(int64_t n, uint64_t start)
   if (primeApprox - start > isqrt(primeApprox) / 10)
   {
     // Count primes > start
-    start = checkedAdd(start, 1);
+    start = saturatingAdd(start, 1);
     primeApprox = std::max(start, primeApprox);
     countApprox = countPrimes(start, primeApprox);
     start = primeApprox;
@@ -86,9 +86,9 @@ uint64_t PrimeSieve::nthPrime(int64_t n, uint64_t start)
   // over the primes until we find it.
   if (countApprox < n)
   {
-    start = checkedAdd(start, 1);
+    start = saturatingAdd(start, 1);
     uint64_t dist = (n - countApprox) * avgPrimeGap(primeApprox);
-    uint64_t stop = checkedAdd(start, dist);
+    uint64_t stop = saturatingAdd(start, dist);
     primesieve::iterator iter(start, stop);
     for (int64_t i = countApprox; i < n; i++)
       prime = iter.next_prime();
@@ -96,7 +96,7 @@ uint64_t PrimeSieve::nthPrime(int64_t n, uint64_t start)
   else // if (countApprox >= n)
   {
     uint64_t dist = (countApprox - n) * avgPrimeGap(primeApprox);
-    uint64_t stop = checkedSub(start, dist);
+    uint64_t stop = saturatingSub(start, dist);
     primesieve::iterator iter(start, stop);
     for (int64_t i = countApprox; i >= n; i--)
     {
@@ -134,7 +134,7 @@ uint64_t PrimeSieve::negativeNthPrime(int64_t n, uint64_t start)
 
   setStart(start);
   auto t1 = std::chrono::steady_clock::now();
-  uint64_t nApprox = checkedSub(primePiApprox(start), n);
+  uint64_t nApprox = saturatingSub(primePiApprox(start), n);
   nApprox = std::min(nApprox, max_n);
   uint64_t primeApprox = nthPrimeApprox(nApprox);
   primeApprox = std::min(primeApprox, start);
@@ -149,7 +149,7 @@ uint64_t PrimeSieve::negativeNthPrime(int64_t n, uint64_t start)
   if (start - primeApprox > isqrt(start) / 10)
   {
     // Count primes < start
-    start = checkedSub(start, 1);
+    start = saturatingSub(start, 1);
     primeApprox = std::min(primeApprox, start);
     countApprox = countPrimes(primeApprox, start);
     start = primeApprox;
@@ -161,16 +161,16 @@ uint64_t PrimeSieve::negativeNthPrime(int64_t n, uint64_t start)
   if (countApprox >= n)
   {
     uint64_t dist = (countApprox - n) * avgPrimeGap(start);
-    uint64_t stop = checkedAdd(start, dist);
+    uint64_t stop = saturatingAdd(start, dist);
     primesieve::iterator iter(start, stop);
     for (int64_t i = countApprox; i >= n; i--)
       prime = iter.next_prime();
   }
   else // if (countApprox < n)
   {
-    start = checkedSub(start, 1);
+    start = saturatingSub(start, 1);
     uint64_t dist = (n - countApprox) * avgPrimeGap(start);
-    uint64_t stop = checkedSub(start, dist);
+    uint64_t stop = saturatingSub(start, dist);
     primesieve::iterator iter(start, stop);
     for (int64_t i = countApprox; i < n; i++)
     {

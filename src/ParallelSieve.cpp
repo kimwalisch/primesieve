@@ -124,7 +124,7 @@ uint64_t ParallelSieve::getThreadDistance(int threads) const
 ///
 uint64_t ParallelSieve::align(uint64_t n) const
 {
-  uint64_t n32 = checkedAdd(n, 32);
+  uint64_t n32 = saturatingAdd(n, 32);
 
   if (n32 >= stop_)
     return stop_;
@@ -179,7 +179,7 @@ void ParallelSieve::sieve()
       while ((i = a++) < iters)
       {
         uint64_t start = start_ + threadDist * i;
-        uint64_t stop = checkedAdd(start, threadDist);
+        uint64_t stop = saturatingAdd(start, threadDist);
         stop = align(stop);
 
         if (start > start_)

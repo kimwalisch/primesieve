@@ -190,7 +190,7 @@ void Erat::initAlgorithms(uint64_t maxSieveBytes,
   uint64_t rem = byteRemainder(start_);
   uint64_t dist = sieveBytes * 30 + 6;
   segmentLow_ = start_ - rem;
-  segmentHigh_ = checkedAdd(segmentLow_, dist);
+  segmentHigh_ = saturatingAdd(segmentLow_, dist);
   segmentHigh_ = std::min(segmentHigh_, stop_);
 
   // ================================================================
@@ -266,8 +266,8 @@ void Erat::sieveSegment()
     crossOff();
 
     uint64_t dist = sieve_.size() * 240;
-    segmentLow_ = checkedAdd(segmentLow_, dist);
-    segmentHigh_ = checkedAdd(segmentHigh_, dist);
+    segmentLow_ = saturatingAdd(segmentLow_, dist);
+    segmentHigh_ = saturatingAdd(segmentHigh_, dist);
     segmentHigh_ = std::min(segmentHigh_, stop_);
   }
   else

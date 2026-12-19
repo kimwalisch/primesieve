@@ -59,7 +59,7 @@ void IteratorHelper::updateNext(uint64_t& start,
   if (iter.include_start_number)
     start = iter.stop;
   else
-    start = checkedAdd(iter.stop, 1);
+    start = saturatingAdd(iter.stop, 1);
 
   iter.include_start_number = false;
   iter.dist = getNextDist(start, iter.dist);
@@ -71,7 +71,7 @@ void IteratorHelper::updateNext(uint64_t& start,
     // slightly more primes than the stopHint since the
     // stopHint is often not 100% accurate and the user
     // might iterate over a few primes > stopHint.
-    iter.stop = checkedAdd(stopHint, maxPrimeGap(stopHint));
+    iter.stop = saturatingAdd(stopHint, maxPrimeGap(stopHint));
   }
   else
   {
@@ -80,7 +80,7 @@ void IteratorHelper::updateNext(uint64_t& start,
     // small number of primes. If the user uses more primes
     // than we have buffered, then we will increase the sieving
     // distance and buffer more primes (than last time).
-    iter.stop = checkedAdd(start, iter.dist);
+    iter.stop = saturatingAdd(start, iter.dist);
   }
 }
 
@@ -91,15 +91,15 @@ void IteratorHelper::updatePrev(uint64_t& start,
   if (iter.include_start_number)
     iter.stop = start;
   else
-    iter.stop = checkedSub(start, 1);
+    iter.stop = saturatingSub(start, 1);
 
   iter.include_start_number = false;
   iter.dist = getPrevDist(iter.stop, iter.dist);
-  start = checkedSub(iter.stop, iter.dist);
+  start = saturatingSub(iter.stop, iter.dist);
 
   if (stopHint >= start &&
       stopHint <= iter.stop)
-    start = checkedSub(stopHint, maxPrimeGap(stopHint));
+    start = saturatingSub(stopHint, maxPrimeGap(stopHint));
 }
 
 } // namespace
