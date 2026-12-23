@@ -7,6 +7,12 @@
 ///         interleaved. For larger numbers AVX2 is not faster than
 ///         the scalar code.
 ///
+///         The results are exact only if the floating-point
+///         operations are performed as written and the CPU rounds
+///         to nearest. opaque_x86_avx2() ensures the former even
+///         with options such as -ffast-math, and these kernels are
+///         only used if isRoundingToNearest_x86_avx2() is true.
+///
 /// Copyright (C) 2026 Kim Walisch, <kim.walisch@gmail.com>
 ///
 /// This file is distributed under the BSD License. See the COPYING
@@ -27,7 +33,26 @@
 
 #define AVX2_HELPER PRIMESIEVE_TARGET_HELPER("avx2,fma")
 
+// MSVC's /fp:fast must not reorder floating-point operations
+#if defined(_MSC_VER) && \
+   !defined(__clang__)
+  #pragma float_control(precise, on, push)
+#endif
+
 namespace {
+
+/// GCC and Clang must treat the returned value as unknown, so
+/// that they can't use how it was computed to reorder or
+/// simplify later floating-point operations.
+///
+AVX2_HELPER __m256d opaque_x86_avx2(__m256d x)
+{
+#if defined(__GNUC__) || \
+    defined(__clang__)
+  __asm__("" : "+x"(x));
+#endif
+  return x;
+}
 
 /// Convert 4 integers < 2^63 to doubles
 AVX2_HELPER __m256d loadDouble_x86_avx2(const uint64_t* x)
@@ -75,9 +100,10 @@ struct ModDouble_x86_avx2
   ///
   AVX2_HELPER __m256d mul(__m256d a1, __m256d a2) const
   {
-    // h + l = a1 * a2 exactly
-    __m256d h = _mm256_mul_pd(a1, a2);
-    __m256d l = _mm256_fmsub_pd(a1, a2, h);
+    // h + l = a1 * a2 exactly. The compiler must not see that
+    // h = a1 * a2, or it could use that to rewrite l.
+    __m256d h = opaque_x86_avx2(_mm256_mul_pd(a1, a2));
+    __m256d l = opaque_x86_avx2(_mm256_fmsub_pd(a1, a2, h));
     __m256d b = _mm256_mul_pd(h, inverse);
     __m256d c = _mm256_floor_pd(b);
     __m256d d = _mm256_fnmadd_pd(c, n, h);
@@ -263,6 +289,11 @@ inline uint64_t strongTests_x86_avx2(const primesieve::SimdCandidates& c,
 }
 
 } // namespace
+
+#if defined(_MSC_VER) && \
+   !defined(__clang__)
+  #pragma float_control(pop)
+#endif
 
 #undef AVX2_HELPER
 
