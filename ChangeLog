@@ -1,6 +1,7 @@
 Changes in version 13.1, 23/12/2026
 ===================================
 
+* IteratorHelper.cpp: Generate the first primes after jump_to() using Baillie-PSW.
 * BailliePSW.cpp: Sieve tiny intervals using small primes and the Baillie-PSW primality test.
 * pmath.hpp: Rename checkedAdd() and checkedSub() to saturatingAdd() and saturatingSub().
 * RiemannR.cpp: Improve RiemannR(x) accuracy and speed using primecount's new implementation.

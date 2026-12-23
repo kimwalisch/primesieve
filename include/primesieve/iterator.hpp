@@ -43,10 +43,12 @@
 namespace primesieve {
 
 /// primesieve::iterator allows to easily iterate over primes both
-/// forwards and backwards. Generating the first prime has a
+/// forwards and backwards. Unless a large stop_hint is specified,
+/// the first few primes are generated quickly using the Baillie-PSW
+/// primality test. Generating more primes has an initialization
 /// complexity of O(r log log r) operations with r = n^0.5, after that
 /// any additional prime is generated in amortized O(log n log log n)
-/// operations. The memory usage is PrimePi(n^0.5) * 8 bytes.
+/// operations. The memory usage is at most PrimePi(n^0.5) * 8 bytes.
 ///
 struct iterator
 {
@@ -111,7 +113,7 @@ struct iterator
   /// primes <= start if the primes array is empty.
   /// Note that this method also updates the i & size member variables
   /// of this primesieve::iterator struct. The size of the primes array
-  /// varies, but it is > 0 and ~ O(sqrt(n)).
+  /// varies, but it is > 0 and at most ~ O(sqrt(n)).
   ///
   void generate_prev_primes();
 

@@ -24,8 +24,35 @@ using namespace primesieve;
 
 namespace {
 
-uint64_t getNextDist(uint64_t start, uint64_t dist)
+/// Without a stop_hint we don't know how many primes the user
+/// needs. Hence we first use tiny sieving distances, for which
+/// primesieve uses Baillie-PSW instead of generating all sieving
+/// primes <= sqrt(n). Returns 0 once the distance gets too large.
+///
+uint64_t getBailliePSWDist(uint64_t n,
+                           uint64_t stopHint,
+                           uint64_t dist)
 {
+  if (stopHint != std::numeric_limits<uint64_t>::max())
+    return 0;
+
+  uint64_t maxDist = (uint64_t) ((double) isqrt(n) * config::FACTOR_ITERATOR_BAILLIE_PSW);
+  dist = std::max(dist * 2, maxPrimeGap(n));
+
+  if (dist < maxDist)
+    return dist;
+  else
+    return 0;
+}
+
+uint64_t getNextDist(uint64_t start,
+                     uint64_t stopHint,
+                     uint64_t dist)
+{
+  uint64_t bpswDist = getBailliePSWDist(start, stopHint, dist);
+  if (bpswDist)
+    return bpswDist;
+
   uint64_t minDist = (uint64_t) std::sqrt(start);
   uint64_t maxDist = 1ull << 60;
 
@@ -34,8 +61,14 @@ uint64_t getNextDist(uint64_t start, uint64_t dist)
   return inBetween(minDist, dist, maxDist);
 }
 
-uint64_t getPrevDist(uint64_t stop, uint64_t dist)
+uint64_t getPrevDist(uint64_t stop,
+                     uint64_t stopHint,
+                     uint64_t dist)
 {
+  uint64_t bpswDist = getBailliePSWDist(stop, stopHint, dist);
+  if (bpswDist)
+    return bpswDist;
+
   double x = std::max(10.0, (double) stop);
   uint64_t logx = (uint64_t) std::log(x);
   uint64_t minDist = (config::MIN_CACHE_ITERATOR / sizeof(uint64_t)) * logx;
@@ -62,7 +95,7 @@ void IteratorHelper::updateNext(uint64_t& start,
     start = saturatingAdd(iter.stop, 1);
 
   iter.include_start_number = false;
-  iter.dist = getNextDist(start, iter.dist);
+  iter.dist = getNextDist(start, stopHint, iter.dist);
 
   if (stopHint >= start &&
       stopHint < std::numeric_limits<uint64_t>::max())
@@ -94,7 +127,7 @@ void IteratorHelper::updatePrev(uint64_t& start,
     iter.stop = saturatingSub(start, 1);
 
   iter.include_start_number = false;
-  iter.dist = getPrevDist(iter.stop, iter.dist);
+  iter.dist = getPrevDist(iter.stop, stopHint, iter.dist);
   start = saturatingSub(iter.stop, iter.dist);
 
   if (stopHint >= start &&

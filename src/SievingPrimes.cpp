@@ -37,6 +37,8 @@ void SievingPrimes::init(Erat* erat,
   uint64_t start = PreSieve::getMaxPrime() + 2;
   uint64_t stop = erat->getMaxSievingPrime();
   Erat::init(start, stop, sieveSize, memoryPool);
+  // The sieving primes must be generated without Baillie-PSW
+  ASSERT(getMaxSievingPrime() >= isqrt(stop_));
 
   ASSERT(start % 2 == 1);
   tinyIdx_ = start;

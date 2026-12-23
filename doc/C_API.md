@@ -55,6 +55,8 @@ ideal for processing primes in large ranges where storing them in an array is no
   or ```primesieve_prev_prime()``` call.
 * The first [```primesieve_next_prime()```](#primesieve_next_prime) or
   [```primesieve_prev_prime()```](#primesieve_prev_prime) call after setting a new start number
+  is fast, unless you specify a large ```stop_hint```, because ```primesieve_iterator```
+  first sieves tiny intervals using the Baillie-PSW primality test. Generating more primes
   incurs an initialization overhead of
   $O(\sqrt{start}\ \times\ \log\ \log\ \sqrt{start})$ operations. For best performance
   at large start numbers, this cost should be amortized over a long sieving distance,
@@ -116,7 +118,8 @@ up to this limit.
 * The first ```primesieve_next_prime()``` call after ```primesieve_jump_to()``` returns the first
   prime ≥ start number. If you want to generate primes > start number you need to use e.g.
   ```primesieve_jump_to(iter, start+1, stop)```.
-* The first ```primesieve_next_prime()``` call after ```primesieve_jump_to()``` incurs an initialization
+* The first ```primesieve_next_prime()``` call after ```primesieve_jump_to()``` is fast, unless
+  you specify a large ```stop_hint```. Generating more primes incurs an initialization
   overhead of $O(\sqrt{start}\ \times\ \log\ \log\ \sqrt{start})$ operations. After that, any
   additional ```primesieve_next_prime()``` call executes in amortized
   $O(\log\ n\ \times\ \log\ \log\ n)$ operations.
@@ -158,7 +161,8 @@ primes > start and ```primesieve_prev_prime()``` will generate primes < start.
 correct the start number in most cases using e.g.
 ```primesieve_skipto(iter, start-1, stop)```.
 
-* The first ```primesieve_next_prime()``` call after ```primesieve_skipto()``` incurs an initialization
+* The first ```primesieve_next_prime()``` call after ```primesieve_skipto()``` is fast, unless
+  you specify a large ```stop_hint```. Generating more primes incurs an initialization
   overhead of $O(\sqrt{start}\ \times\ \log\ \log\ \sqrt{start})$ operations. After that, any
   additional ```primesieve_next_prime()``` call executes in amortized
   $O(\log\ n\ \times\ \log\ \log\ n)$ operations.
@@ -452,12 +456,12 @@ is relatively small e.g.&nbsp;<&nbsp;sqrt(start). If ```stop_hint``` is set
 ```primesieve_iterator``` will only buffer primes up to this limit.
 
 * Many of libprimesieve's functions e.g. ```primesieve_count_primes(start, stop)``` and
-```primesieve_nth_prime(n, start)``` incur an initialization overhead of $O(\sqrt{start})$
-even if the total sieving distance is tiny. It is therefore not a good idea to
-call these functions repeatedly in a loop unless the sieving distance is
-sufficiently large e.g. >&nbsp;sqrt(start). If the sieving distance is mostly
-small consider using a ```primesieve_iterator``` instead to avoid the
-recurring initialization overhead.
+```primesieve_nth_prime(n, start)``` incur an initialization overhead of $O(\sqrt{start})$,
+unless the total sieving distance is tiny, i.e. <&nbsp;sqrt(start) / 200. It is
+therefore not a good idea to call these functions repeatedly in a loop unless the
+sieving distance is tiny or sufficiently large e.g. >&nbsp;sqrt(start). If the sieving
+distance is mostly small consider using a ```primesieve_iterator``` instead to
+avoid the recurring initialization overhead.
 
 # Multi-threading
 

@@ -1,11 +1,13 @@
 /**
  * @file   iterator.h
  * @brief  primesieve_iterator allows to easily iterate over primes
- *         both forwards and backwards. Generating the first prime
- *         has a complexity of O(r log log r) operations with
- *         r = n^0.5, after that any additional prime is generated in
- *         amortized O(log n log log n) operations. The memory usage
- *         is about PrimePi(n^0.5) * 8 bytes.
+ *         both forwards and backwards. Unless a large stop_hint is
+ *         specified, the first few primes are generated quickly using
+ *         the Baillie-PSW primality test. Generating more primes has
+ *         an initialization complexity of O(r log log r) operations
+ *         with r = n^0.5, after that any additional prime is generated
+ *         in amortized O(log n log log n) operations. The memory usage
+ *         is at most about PrimePi(n^0.5) * 8 bytes.
  *
  *         The @link primesieve_iterator.c primesieve_iterator.c
  *         @endlink example shows how to use primesieve_iterator.
@@ -142,7 +144,7 @@ void primesieve_generate_next_primes(primesieve_iterator*);
  * primes <= start if the primes array is empty.
  * Note that this function also updates the i & size member variables
  * of the primesieve_iterator struct. The size of the primes array
- * varies, but it is > 0 and ~ O(sqrt(n)).
+ * varies, but it is > 0 and at most ~ O(sqrt(n)).
  * If an error occurs primesieve_iterator.is_error is set to 1
  * and the primes array will contain PRIMESIEVE_ERROR.
  */

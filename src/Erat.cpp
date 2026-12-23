@@ -261,7 +261,7 @@ uint64_t Erat::getSievingLimit(uint64_t start, uint64_t stop)
   uint64_t sqrtStop = isqrt(stop);
   uint64_t dist = stop - start;
 
-  if (dist >= sqrtStop / config::BAILLIE_PSW_THRESHOLD)
+  if (dist >= (uint64_t) ((double) sqrtStop * config::FACTOR_BAILLIE_PSW))
     return sqrtStop;
 
   uint64_t minLimit = PreSieve::getMaxPrime();

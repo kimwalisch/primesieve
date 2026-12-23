@@ -66,6 +66,17 @@ int main()
   std::cout << "count_primes(" << prime + 1 << ", " << max << ") = " << count;
   check(count == 0);
 
+  // Known number of primes inside [10^n, 10^n + 10^6]
+  // for n = 17, 18 and 19
+  uint64_t pow10 = (uint64_t) 1e17;
+  for (uint64_t knownCount : { 25463, 24280, 23069 })
+  {
+    count = count_primes(pow10, pow10 + 1000000);
+    std::cout << "count_primes(" << pow10 << ", " << pow10 + 1000000 << ") = " << count;
+    check(count == knownCount);
+    pow10 *= 10;
+  }
+
   // Compare tiny intervals with a long interval which
   // is sieved using the sieve of Eratosthenes.
   for (uint64_t x : { (uint64_t) 1e12, (uint64_t) 1e14, (uint64_t) 1e16 })
@@ -112,6 +123,38 @@ int main()
         break;
     std::cout << "prev_prime() from " << primes[i];
     check(j == i - 20);
+
+    // Without a stop hint next_prime() & prev_prime() first sieve
+    // tiny intervals and then switch to long sieving distances
+    it.jump_to(x);
+    for (j = 0; j < primes.size(); j++)
+      if (it.next_prime() != primes[j])
+        break;
+    std::cout << "next_prime() from " << x << " without stop hint";
+    check(j == primes.size());
+
+    it.jump_to(longStop);
+    for (j = primes.size(); j > 0; j--)
+      if (it.prev_prime() != primes[j - 1])
+        break;
+    std::cout << "prev_prime() from " << longStop << " without stop hint";
+    check(j == 0);
+
+    // Change direction while sieving tiny intervals
+    it.jump_to(x);
+    bool OK = it.next_prime() == primes[0];
+    j = 0;
+
+    for (std::size_t steps : { 10, 30, 100, 300, 1000 })
+    {
+      for (std::size_t k = 0; k < steps; k++)
+        OK &= it.next_prime() == primes[++j];
+      for (std::size_t k = 0; k < steps / 2; k++)
+        OK &= it.prev_prime() == primes[--j];
+    }
+
+    std::cout << "next_prime() & prev_prime() from " << x;
+    check(OK);
   }
 
   std::cout << std::endl;

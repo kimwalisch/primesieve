@@ -98,6 +98,15 @@ No composite < 2<sup>64</sup> passes both tests. Since the composites are
 removed from the sieve array itself, the code that converts 1 bits into
 primes is the same in both cases.
 
+If ```primesieve::iterator``` is used without a ```stop_hint```, the number
+of primes that will be generated is unknown. Hence after e.g.
+```jump_to(x)``` it first sieves tiny intervals: the first one is
+ln(x)<sup>2</sup> long, about 40 primes near 10<sup>18</sup>, and each
+further one is twice as long. Once an interval would be longer than
+sqrt(x) / 1200 the iterator switches to long sieving distances. This way
+the first primes are generated quickly, while long iterations are only a
+few percent slower.
+
 ### Highly optimized inner loop
 
 Each iteration of primesieve's inner sieving loop crosses off the 8

@@ -82,14 +82,22 @@ constexpr int MAX_CACHE_LINE_SIZE = 512;
 ///
 constexpr double FACTOR_SIEVESIZE = 2.0;
 
-/// If (stop - start) < sqrt(stop) / BAILLIE_PSW_THRESHOLD we
+/// If (stop - start) < sqrt(stop) * FACTOR_BAILLIE_PSW we
 /// only sieve using small primes and then test the remaining
 /// candidates using the Baillie-PSW primality test. This is
 /// conservative: in benchmarks on a x64 CPU Baillie-PSW was
 /// faster than the sieve of Eratosthenes up to at least 2x
 /// this sieving distance.
 ///
-constexpr uint64_t BAILLIE_PSW_THRESHOLD = 200;
+constexpr double FACTOR_BAILLIE_PSW = 0.005;
+
+/// Without a stop_hint primesieve::iterator first uses tiny
+/// sieving distances < sqrt(n) * FACTOR_ITERATOR_BAILLIE_PSW,
+/// each twice as large as the previous one. This work is wasted
+/// if the user generates many primes, hence this factor limits
+/// their total distance to < sqrt(n) / 600.
+///
+constexpr double FACTOR_ITERATOR_BAILLIE_PSW = FACTOR_BAILLIE_PSW / 6;
 
 /// Largest sieving prime used together with Baillie-PSW
 constexpr uint64_t BAILLIE_PSW_MAX_SIEVING_PRIME = 1 << 16;
