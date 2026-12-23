@@ -74,7 +74,7 @@ int main()
     std::vector<uint64_t> primes;
     generate_primes(x, longStop, &primes);
 
-    for (uint64_t dist : { 0, 100, 1000, 5000 })
+    for (uint64_t dist : { 0, 100, 1000, 4000 })
     {
       for (uint64_t start = x; start + dist <= longStop; start += longStop / 7 - x / 7 + 1)
       {

@@ -84,9 +84,12 @@ constexpr double FACTOR_SIEVESIZE = 2.0;
 
 /// If (stop - start) < sqrt(stop) / BAILLIE_PSW_THRESHOLD we
 /// only sieve using small primes and then test the remaining
-/// candidates using the Baillie-PSW primality test.
+/// candidates using the Baillie-PSW primality test. This is
+/// conservative: in benchmarks on a x64 CPU Baillie-PSW was
+/// faster than the sieve of Eratosthenes up to at least 2x
+/// this sieving distance.
 ///
-constexpr uint64_t BAILLIE_PSW_THRESHOLD = 100;
+constexpr uint64_t BAILLIE_PSW_THRESHOLD = 200;
 
 /// Largest sieving prime used together with Baillie-PSW
 constexpr uint64_t BAILLIE_PSW_MAX_SIEVING_PRIME = 1 << 16;
