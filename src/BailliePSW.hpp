@@ -38,6 +38,9 @@ struct SimdCandidates
 /// Unset the bits of the composite numbers in a sieve array whose
 /// multiples of primes <= maxSievingPrime have been crossed off.
 /// Uses the Baillie-PSW primality test which is exact < 2^64.
+/// Sieving with small primes and then testing the remaining
+/// numbers is also used by J. Sorenson, The pseudosquares prime
+/// sieve (2006): https://doi.org/10.1007/11792086_15
 /// @low: Lower bound of the sieve array.
 /// @maxSievingPrime: Must be >= 17.
 ///

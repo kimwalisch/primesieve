@@ -10,6 +10,15 @@
 ///         scalar code, or using AVX512 IFMA or AVX2 if the CPU
 ///         supports these instruction sets.
 ///
+///         R. Baillie and S. Wagstaff, Lucas pseudoprimes (1980):
+///         https://doi.org/10.2307/2006406
+///         C. Pomerance, J. Selfridge and S. Wagstaff, The
+///         pseudoprimes to 25 * 10^9 (1980):
+///         https://doi.org/10.1090/S0025-5718-1980-0572872-7
+///         R. Baillie, A. Fiori and S. Wagstaff, Strengthening the
+///         Baillie-PSW primality test (2021):
+///         https://arxiv.org/abs/2006.14425
+///
 /// Copyright (C) 2026 Kim Walisch, <kim.walisch@gmail.com>
 ///
 /// This file is distributed under the BSD License. See the COPYING
@@ -84,7 +93,11 @@ ALWAYS_INLINE uint64_t mulhi64(uint64_t a, uint64_t b)
 #endif
 }
 
-/// Montgomery arithmetic modulo an odd n < 2^64
+/// Montgomery arithmetic modulo an odd n < 2^64, see
+/// P. L. Montgomery, Modular multiplication without trial
+/// division (1985):
+/// https://doi.org/10.1090/S0025-5718-1985-0777282-X
+///
 struct Montgomery
 {
   uint64_t n;
@@ -97,6 +110,7 @@ struct Montgomery
     n = mod;
     // n * inverse = 1 (mod 2^64), each Newton
     // iteration doubles the number of correct bits.
+    // See J. Hurchalla: https://arxiv.org/abs/2204.04342
     inverse = n;
     for (int i = 0; i < 5; i++)
       inverse *= 2 - n * inverse;
@@ -114,6 +128,11 @@ struct Montgomery
     return (a >= b) ? a - b : a - b + n;
   }
 
+  /// The Montgomery reduction subtracts the high half of m * n,
+  /// hence there is no carry from the low halves. This is the
+  /// reduction of G. Seiler (2018), here with results in [0, n):
+  /// https://eprint.iacr.org/2018/039
+  ///
   ALWAYS_INLINE uint64_t mul(uint64_t a, uint64_t b) const
   {
 #if defined(__SIZEOF_INT128__)
@@ -186,6 +205,7 @@ int jacobi(int64_t a, uint64_t n)
 /// Selfridge's method: find the first D in 5, -7, 9, -11, ...
 /// with Jacobi symbol (D/n) = -1. Returns 0 if n is composite.
 /// n must not have any prime factor <= 17.
+/// This is method A of Baillie and Wagstaff (1980).
 ///
 int64_t findD(uint64_t n)
 {
@@ -274,8 +294,11 @@ uint64_t strongTest(const uint64_t* n)
 }
 
 /// Strong Lucas probable prime test with P = 1, Q = (1 - D) / 4.
-/// V_2k / Q^k of this sequence is V_k of the sequence with
-/// P = 1/Q - 2 and Q = 1, which is cheaper to compute.
+/// If alpha and beta are the roots of x^2 - x + Q then V_2k / Q^k
+/// = (alpha/beta)^k + (beta/alpha)^k. This is V_k of the sequence
+/// with P = alpha/beta + beta/alpha = 1/Q - 2 and Q = 1, which is
+/// cheaper to compute.
+///
 uint64_t strongLucasTest(const uint64_t* n)
 {
   Montgomery m[LANES];
@@ -305,6 +328,8 @@ uint64_t strongLucasTest(const uint64_t* n)
   }
 
   // Montgomery ladder: (v0, v1) = (V_k, V_k+1), k = 0..d
+  // P. L. Montgomery (1987):
+  // https://doi.org/10.1090/S0025-5718-1987-0866113-7
   for (int j = (int) ilog2(allBits); j >= 0; j--)
   {
     for (int i = 0; i < LANES; i++)

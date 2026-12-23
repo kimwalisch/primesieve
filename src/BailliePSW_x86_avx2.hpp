@@ -29,11 +29,28 @@
 
 namespace {
 
+/// Convert 4 integers < 2^63 to doubles
+AVX2_HELPER __m256d loadDouble_x86_avx2(const uint64_t* x)
+{
+  return _mm256_set_pd((double) (int64_t) x[3],
+                       (double) (int64_t) x[2],
+                       (double) (int64_t) x[1],
+                       (double) (int64_t) x[0]);
+}
+
 /// Arithmetic modulo 4 odd n < 2^50, values are in [0, n)
 struct ModDouble_x86_avx2
 {
   __m256d n;
+  /// (1 - 2^-51) / n rounded, this is slightly less than 1/n
   __m256d inverse;
+
+  AVX2_HELPER void init(const uint64_t* mod)
+  {
+    n = loadDouble_x86_avx2(mod);
+    __m256d lessThanOne = _mm256_set1_pd(1.0 - 1.0 / (1ull << 51));
+    inverse = _mm256_div_pd(lessThanOne, n);
+  }
 
   /// r mod n for r in (-n, n)
   AVX2_HELPER __m256d addIfNegative(__m256d r) const
@@ -42,16 +59,31 @@ struct ModDouble_x86_avx2
     return _mm256_add_pd(r, _mm256_and_pd(n, isNegative));
   }
 
-  AVX2_HELPER __m256d mul(__m256d a, __m256d b) const
+  /// r mod n for r in [0, 2n)
+  AVX2_HELPER __m256d subIfGreaterEqual(__m256d r) const
   {
-    // a * b = high + low exactly
-    __m256d high = _mm256_mul_pd(a, b);
-    __m256d low = _mm256_fmsub_pd(a, b, high);
-    // The quotient is off by less than 1 since n < 2^50
-    __m256d q = _mm256_round_pd(_mm256_mul_pd(high, inverse),
-                                _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
-    __m256d r = _mm256_add_pd(_mm256_fnmadd_pd(q, n, high), low);
-    return addIfNegative(r);
+    __m256d isGreaterEqual = _mm256_cmp_pd(r, n, _CMP_GE_OQ);
+    return _mm256_sub_pd(r, _mm256_and_pd(n, isGreaterEqual));
+  }
+
+  /// a1 * a2 mod n for a1, a2 in [0, n). This is Function 16 of
+  /// J. van der Hoeven, G. Lecerf and G. Quintin, Modular SIMD
+  /// arithmetic in Mathemagix (2016), with p = n and u = inverse.
+  /// As u < 1/p here, b <= a1 * a2 / p and line 8 of Function 16
+  /// is not needed. Requires rounding to nearest.
+  /// https://arxiv.org/abs/1407.3383
+  ///
+  AVX2_HELPER __m256d mul(__m256d a1, __m256d a2) const
+  {
+    // h + l = a1 * a2 exactly
+    __m256d h = _mm256_mul_pd(a1, a2);
+    __m256d l = _mm256_fmsub_pd(a1, a2, h);
+    __m256d b = _mm256_mul_pd(h, inverse);
+    __m256d c = _mm256_floor_pd(b);
+    __m256d d = _mm256_fnmadd_pd(c, n, h);
+    // b > a1 * a2 / n - 1 as n < 2^50, hence e is in [0, 2n)
+    __m256d e = _mm256_add_pd(d, l);
+    return subIfGreaterEqual(e);
   }
 
   AVX2_HELPER __m256d sub(__m256d a, __m256d b) const
@@ -59,16 +91,6 @@ struct ModDouble_x86_avx2
     return addIfNegative(_mm256_sub_pd(a, b));
   }
 };
-
-/// Convert integers < 2^52 to doubles
-AVX2_HELPER __m256d loadDouble_x86_avx2(const uint64_t* x)
-{
-  // 2^52
-  __m256d magic = _mm256_set1_pd(4503599627370496.0);
-  __m256i bits = _mm256_load_si256((const __m256i*) x);
-  __m256d res = _mm256_castsi256_pd(_mm256_or_si256(bits, _mm256_castpd_si256(magic)));
-  return _mm256_sub_pd(res, magic);
-}
 
 AVX2_HELPER uint64_t equalMask_x86_avx2(__m256d a, __m256d b)
 {
@@ -111,8 +133,7 @@ uint64_t strongTest_x86_avx2(const primesieve::SimdCandidates& c)
 
   for (int v = 0; v < VECS; v++)
   {
-    m[v].n = loadDouble_x86_avx2(&c.n[v * 4]);
-    m[v].inverse = _mm256_div_pd(one, m[v].n);
+    m[v].init(&c.n[v * 4]);
     d[v] = _mm256_load_si256((const __m256i*) &c.d[v * 4]);
     x[v] = one;
   }
@@ -126,8 +147,7 @@ uint64_t strongTest_x86_avx2(const primesieve::SimdCandidates& c)
     {
       __m256d square = m[v].mul(x[v], x[v]);
       __m256d y = _mm256_add_pd(square, _mm256_and_pd(square, bitMask_x86_avx2(d[v], bit)));
-      __m256d isGreaterEqual = _mm256_cmp_pd(y, m[v].n, _CMP_GE_OQ);
-      x[v] = _mm256_sub_pd(y, _mm256_and_pd(m[v].n, isGreaterEqual));
+      x[v] = m[v].subIfGreaterEqual(y);
     }
   }
 
@@ -168,8 +188,7 @@ uint64_t strongLucasTest_x86_avx2(const primesieve::SimdCandidates& c)
 
   for (int v = 0; v < VECS; v++)
   {
-    m[v].n = loadDouble_x86_avx2(&c.n[v * 4]);
-    m[v].inverse = _mm256_div_pd(_mm256_set1_pd(1), m[v].n);
+    m[v].init(&c.n[v * 4]);
     d[v] = _mm256_load_si256((const __m256i*) &c.d[v * 4]);
     two[v] = loadDouble_x86_avx2(&c.a[v * 4]);
     P[v] = loadDouble_x86_avx2(&c.b[v * 4]);

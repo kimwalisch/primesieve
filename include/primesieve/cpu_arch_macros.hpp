@@ -81,7 +81,7 @@
   #define ENABLE_AVX512_IFMA
   #undef ENABLE_MULTIARCH_AVX512_IFMA
   #undef ENABLE_MULTIARCH_AVX2_FMA
-// MSVC does not define __FMA__, but /arch:AVX2 enables FMA
+// MSVC has no __FMA__ macro, its /arch:AVX2 includes FMA
 #elif defined(__AVX2__) && \
       (defined(__FMA__) || \
       (defined(_MSC_VER) && \

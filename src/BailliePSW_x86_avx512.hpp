@@ -5,6 +5,16 @@
 ///         to 4 vectors are interleaved. Numbers < 2^52 use a single
 ///         52-bit limb, larger numbers use two 52-bit limbs.
 ///
+///         For arithmetic using IFMA see S. Gueron and V. Krasnov,
+///         Accelerating big integer arithmetic using Intel IFMA
+///         extensions (2016):
+///         https://doi.org/10.1109/ARITH.2016.22
+///         For a different modulus in each lane see B. Buhrow,
+///         B. Gilbert and C. Haider, Parallel modular
+///         multiplication using 512-bit advanced vector
+///         instructions (2021):
+///         https://doi.org/10.1007/s13389-021-00256-9
+///
 /// Copyright (C) 2026 Kim Walisch, <kim.walisch@gmail.com>
 ///
 /// This file is distributed under the BSD License. See the COPYING
@@ -49,7 +59,8 @@ AVX512_HELPER __m512i inverse52_x86_avx512(__m512i n)
 }
 
 /// Montgomery arithmetic modulo 8 odd n < 2^52, R = 2^52.
-/// Values are in [0, n).
+/// Values are in [0, n). Uses the same reduction as
+/// Montgomery::mul() in BailliePSW.cpp.
 struct Montgomery52_x86_avx512
 {
   __m512i n;
@@ -72,7 +83,10 @@ struct Montgomery52_x86_avx512
     return _mm512_min_epu64(res, _mm512_add_epi64(res, n));
   }
 
-  /// a mod n for a in [0, 2n)
+  /// a mod n for a in [0, 2n). If a < n then a - n wraps
+  /// around and the unsigned minimum is a, see Intel HEXL:
+  /// https://arxiv.org/abs/2103.16400
+  ///
   AVX512_HELPER __m512i reduce(__m512i a) const
   {
     return _mm512_min_epu64(a, _mm512_sub_epi64(a, n));
@@ -137,7 +151,10 @@ struct Uint104_x86_avx512
 
 /// Montgomery arithmetic modulo 8 odd n < 2^64, R = 2^104.
 /// The inputs of mul() and sqr() may be in [0, 4n), their
-/// results are in [0, 2n).
+/// results are in [0, 2n). As R is much larger than n there
+/// is no final subtraction, see C. D. Walter (1999):
+/// https://doi.org/10.1049/el:19991230
+///
 struct Montgomery104_x86_avx512
 {
   Uint104_x86_avx512 n;
@@ -190,6 +207,9 @@ struct Montgomery104_x86_avx512
     return redc(t0, t1, t2);
   }
 
+  /// Montgomery squaring using IFMA, see N. Drucker and
+  /// S. Gueron (2018): https://eprint.iacr.org/2018/335
+  ///
   AVX512_HELPER Uint104_x86_avx512 sqr(const Uint104_x86_avx512& a) const
   {
     __m512i zero = _mm512_setzero_si512();
