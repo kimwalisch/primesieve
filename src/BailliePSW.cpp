@@ -475,18 +475,20 @@ struct Avx512Test
 #if defined(ENABLE_AVX2_FMA) || \
     defined(ENABLE_MULTIARCH_AVX2_FMA)
 
-/// 16 candidates < 2^50 are tested at once using AVX2 & FMA
+/// 32 candidates < 2^50 are tested at once using AVX2 & FMA
 struct Avx2Test
 {
-  static constexpr int LANES = 16;
+  static constexpr int LANES = SimdCandidates::SIZE;
 
   static uint64_t test(const uint64_t* n, int size, bool isBase2)
   {
     int vecs = (size + 3) / 4;
 
-    // The AVX2 kernels require n < 2^50 and rounding to nearest
-    if (*std::max_element(n, n + vecs * 4) >= (1ull << 50) ||
-        !isRoundingToNearest_x86_avx2())
+    // The AVX2 kernels require n < 2^50 and if the CPU
+    // does not round to nearest they require n < 2^49
+    uint64_t limit = isRoundingToNearest_x86_avx2() ? 1ull << 50 : 1ull << 49;
+
+    if (*std::max_element(n, n + vecs * 4) >= limit)
     {
       uint64_t result = 0;
       for (int i = 0; i < size; i += ScalarTest::LANES)

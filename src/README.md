@@ -68,7 +68,7 @@
   Baillie-PSW primality test, which is exact for numbers < 2^64. It tests
   multiple candidates at once: the scalar code interleaves 4 candidates, and
   the AVX512 IFMA and AVX2 kernels (```BailliePSW_x86_*.hpp```) test up to
-  32 and 16 candidates using SIMD.
+  32 candidates using SIMD.
 
 * **SievingPrimes** is used to generate the sieving primes ≤ sqrt(stop),
   or fewer if the sieving distance is tiny.

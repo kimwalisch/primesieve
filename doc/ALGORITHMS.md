@@ -96,7 +96,7 @@ composites from the sieve array using the
 a strong probable prime test to base 2 followed by a strong Lucas test.
 No composite < 2<sup>64</sup> passes both tests. If the CPU supports AVX512
 IFMA, up to 32 candidates are tested at once using SIMD, and x64 CPUs with
-AVX2 and FMA test up to 16 candidates < 2<sup>50</sup> at once using
+AVX2 and FMA test up to 32 candidates < 2<sup>50</sup> at once using
 floating-point arithmetic. Since the composites are
 removed from the sieve array itself, the code that converts 1 bits into
 primes is the same in both cases.

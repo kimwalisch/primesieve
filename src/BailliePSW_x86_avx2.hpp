@@ -1,17 +1,20 @@
 ///
 /// @file   BailliePSW_x86_avx2.hpp
 /// @brief  AVX2 & FMA versions of the strong probable prime tests of
-///         BailliePSW.cpp for numbers < 2^50. The residues are stored
-///         as doubles and FMA computes their products exactly. Each
-///         vector holds 4 candidates and up to 4 vectors are
-///         interleaved. For larger numbers AVX2 is not faster than
-///         the scalar code.
+///         BailliePSW.cpp for numbers < 2^50. The residues are
+///         integers stored as doubles and FMA computes their products
+///         exactly. Each vector holds 4 candidates and up to 8
+///         vectors are interleaved. For larger numbers AVX2 is not
+///         faster than the scalar code.
 ///
-///         The results are exact only if the floating-point
-///         operations are performed as written and the CPU rounds
-///         to nearest. opaque_x86_avx2() ensures the former even
-///         with options such as -ffast-math, and these kernels are
-///         only used if isRoundingToNearest_x86_avx2() is true.
+///         The residues are in [-n, n] instead of [0, n). Such a
+///         redundant representation is used e.g. by D. Harvey,
+///         Faster arithmetic for number-theoretic transforms:
+///         https://arxiv.org/abs/1205.2926
+///         Hence no correction is needed after a multiplication,
+///         which is faster. opaque_x86_avx2() keeps the results exact
+///         with options such as -ffast-math. If the CPU does not
+///         round to nearest the numbers must be < 2^49.
 ///
 /// Copyright (C) 2026 Kim Walisch, <kim.walisch@gmail.com>
 ///
@@ -63,65 +66,61 @@ AVX2_HELPER __m256d loadDouble_x86_avx2(const uint64_t* x)
                        (double) (int64_t) x[0]);
 }
 
-/// Arithmetic modulo 4 odd n < 2^50, values are in [0, n)
+/// Arithmetic modulo 4 odd n < 2^50 on integers stored as doubles.
+/// Residues are in [-n, n], hence they may be negative.
 struct ModDouble_x86_avx2
 {
   __m256d n;
-  /// (1 - 2^-51) / n rounded, this is slightly less than 1/n
+  /// 1/n, rounded according to the current rounding mode
   __m256d inverse;
 
   AVX2_HELPER void init(const uint64_t* mod)
   {
     n = loadDouble_x86_avx2(mod);
-    __m256d lessThanOne = _mm256_set1_pd(1.0 - 1.0 / (1ull << 51));
-    inverse = _mm256_div_pd(lessThanOne, n);
+    inverse = _mm256_div_pd(_mm256_set1_pd(1), n);
   }
 
-  /// r mod n for r in (-n, n)
-  AVX2_HELPER __m256d addIfNegative(__m256d r) const
+  /// The argument s of mulSub(a, b, c), this is c / n - 1/2
+  AVX2_HELPER __m256d shift(__m256d c) const
   {
-    __m256d isNegative = _mm256_cmp_pd(r, _mm256_setzero_pd(), _CMP_LT_OQ);
-    return _mm256_add_pd(r, _mm256_and_pd(n, isNegative));
+    __m256d half = _mm256_set1_pd(0.5);
+    return opaque_x86_avx2(_mm256_fmsub_pd(c, inverse, half));
   }
 
-  /// r mod n for r in [0, 2n)
-  AVX2_HELPER __m256d subIfGreaterEqual(__m256d r) const
-  {
-    __m256d isGreaterEqual = _mm256_cmp_pd(r, n, _CMP_GE_OQ);
-    return _mm256_sub_pd(r, _mm256_and_pd(n, isGreaterEqual));
-  }
-
-  /// a1 * a2 mod n for a1, a2 in [0, n). This is Function 16 of
-  /// J. van der Hoeven, G. Lecerf and G. Quintin, Modular SIMD
-  /// arithmetic in Mathemagix (2016), with p = n and u = inverse.
-  /// As u < 1/p here, b <= a1 * a2 / p and line 8 of Function 16
-  /// is not needed. Requires rounding to nearest.
-  /// https://arxiv.org/abs/1407.3383
+  /// (a * b - c) mod n for |a|, |b| <= n and 0 <= c < n, the result
+  /// is in (-n, n). s must be shift(c).
   ///
-  AVX2_HELPER __m256d mul(__m256d a1, __m256d a2) const
+  /// This is Function 16 of J. van der Hoeven, G. Lecerf and
+  /// G. Quintin, Modular SIMD arithmetic in Mathemagix (2016),
+  /// https://arxiv.org/abs/1407.3383, but the quotient is shifted
+  /// by 1/2 so that the remainder is in (-n, n) and the corrections
+  /// of lines 7 and 8 are not needed.
+  ///
+  AVX2_HELPER __m256d mulSub(__m256d a, __m256d b, __m256d c, __m256d s) const
   {
-    // h + l = a1 * a2 exactly. The compiler must not see that
-    // h = a1 * a2, or it could use that to rewrite l.
-    __m256d h = opaque_x86_avx2(_mm256_mul_pd(a1, a2));
-    __m256d l = opaque_x86_avx2(_mm256_fmsub_pd(a1, a2, h));
-    __m256d b = _mm256_mul_pd(h, inverse);
-    __m256d c = _mm256_floor_pd(b);
-    __m256d d = _mm256_fnmadd_pd(c, n, h);
-    // b > a1 * a2 / n - 1 as n < 2^50, hence e is in [0, 2n)
-    __m256d e = _mm256_add_pd(d, l);
-    return subIfGreaterEqual(e);
+    // h + l = a * b exactly. The compiler must not see that
+    // h = a * b, or it could use that to rewrite l.
+    __m256d h = opaque_x86_avx2(_mm256_mul_pd(a, b));
+    __m256d l = _mm256_fmsub_pd(a, b, h);
+    // h * inverse - s = (a * b - c) / n + 1/2 with an error < 0.4,
+    // hence |a * b - c - q * n| < 0.9 * n. This requires n < 2^50
+    // when rounding to nearest and n < 2^49 otherwise.
+    __m256d q = _mm256_floor_pd(_mm256_fmsub_pd(h, inverse, s));
+    // (h - q * n) + (l - c) = a * b - c - q * n, all exact
+    __m256d d = _mm256_fnmadd_pd(q, n, h);
+    return _mm256_add_pd(d, _mm256_sub_pd(l, c));
   }
 
-  AVX2_HELPER __m256d sub(__m256d a, __m256d b) const
+  /// Lanes with a = b (mod n), for |a - b| <= 2 * n
+  AVX2_HELPER uint64_t congruentMask(__m256d a, __m256d b) const
   {
-    return addIfNegative(_mm256_sub_pd(a, b));
+    __m256d diff = _mm256_sub_pd(a, b);
+    __m256d q = _mm256_round_pd(_mm256_mul_pd(diff, inverse),
+                                _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+    __m256d r = _mm256_fnmadd_pd(q, n, diff);
+    return _mm256_movemask_pd(_mm256_cmp_pd(r, _mm256_setzero_pd(), _CMP_EQ_OQ));
   }
 };
-
-AVX2_HELPER uint64_t equalMask_x86_avx2(__m256d a, __m256d b)
-{
-  return _mm256_movemask_pd(_mm256_cmp_pd(a, b, _CMP_EQ_OQ));
-}
 
 /// Lanes with r < s
 AVX2_HELPER uint64_t lessMask_x86_avx2(uint64_t r, __m256i s)
@@ -155,7 +154,11 @@ uint64_t strongTest_x86_avx2(const primesieve::SimdCandidates& c)
   ModDouble_x86_avx2 m[VECS];
   __m256d x[VECS];
   __m256i d[VECS];
+  __m256d zero = _mm256_setzero_pd();
   __m256d one = _mm256_set1_pd(1);
+  __m256d minusOne = _mm256_set1_pd(-1);
+  __m256d shiftZero = _mm256_set1_pd(-0.5);
+  __m256d signBit = _mm256_castsi256_pd(_mm256_set1_epi64x((long long) (1ull << 63)));
 
   for (int v = 0; v < VECS; v++)
   {
@@ -171,9 +174,12 @@ uint64_t strongTest_x86_avx2(const primesieve::SimdCandidates& c)
 
     for (int v = 0; v < VECS; v++)
     {
-      __m256d square = m[v].mul(x[v], x[v]);
-      __m256d y = _mm256_add_pd(square, _mm256_and_pd(square, bitMask_x86_avx2(d[v], bit)));
-      x[v] = m[v].subIfGreaterEqual(y);
+      __m256d square = m[v].mulSub(x[v], x[v], zero, shiftZero);
+      // Multiply by 2 if the bit of d is set. As |square| < n,
+      // 2 * square - copysign(n, square) is in [-n, n].
+      __m256d signedN = _mm256_or_pd(m[v].n, _mm256_and_pd(square, signBit));
+      __m256d diff = _mm256_sub_pd(square, signedN);
+      x[v] = _mm256_add_pd(square, _mm256_and_pd(diff, bitMask_x86_avx2(d[v], bit)));
     }
   }
 
@@ -181,15 +187,14 @@ uint64_t strongTest_x86_avx2(const primesieve::SimdCandidates& c)
 
   for (int v = 0; v < VECS; v++)
   {
-    __m256d minusOne = _mm256_sub_pd(m[v].n, one);
     __m256i s = _mm256_load_si256((const __m256i*) &c.s[v * 4]);
-    uint64_t pass = equalMask_x86_avx2(x[v], one) |
-                    equalMask_x86_avx2(x[v], minusOne);
+    uint64_t pass = m[v].congruentMask(x[v], one) |
+                    m[v].congruentMask(x[v], minusOne);
 
     for (uint64_t r = 1; r < c.maxS; r++)
     {
-      x[v] = m[v].mul(x[v], x[v]);
-      pass |= lessMask_x86_avx2(r, s) & equalMask_x86_avx2(x[v], minusOne);
+      x[v] = m[v].mulSub(x[v], x[v], zero, shiftZero);
+      pass |= lessMask_x86_avx2(r, s) & m[v].congruentMask(x[v], minusOne);
     }
 
     result |= pass << (v * 4);
@@ -209,6 +214,8 @@ uint64_t strongLucasTest_x86_avx2(const primesieve::SimdCandidates& c)
   __m256i d[VECS];
   __m256d two[VECS];
   __m256d P[VECS];
+  __m256d shiftTwo[VECS];
+  __m256d shiftP[VECS];
   __m256d v0[VECS];
   __m256d v1[VECS];
 
@@ -218,6 +225,8 @@ uint64_t strongLucasTest_x86_avx2(const primesieve::SimdCandidates& c)
     d[v] = _mm256_load_si256((const __m256i*) &c.d[v * 4]);
     two[v] = loadDouble_x86_avx2(&c.a[v * 4]);
     P[v] = loadDouble_x86_avx2(&c.b[v * 4]);
+    shiftTwo[v] = m[v].shift(two[v]);
+    shiftP[v] = m[v].shift(P[v]);
     v0[v] = two[v];
     v1[v] = P[v];
   }
@@ -231,8 +240,8 @@ uint64_t strongLucasTest_x86_avx2(const primesieve::SimdCandidates& c)
     {
       __m256d isOne = bitMask_x86_avx2(d[v], bit);
       __m256d x = _mm256_blendv_pd(v0[v], v1[v], isOne);
-      __m256d mixed = m[v].sub(m[v].mul(v0[v], v1[v]), P[v]);
-      __m256d square = m[v].sub(m[v].mul(x, x), two[v]);
+      __m256d mixed = m[v].mulSub(v0[v], v1[v], P[v], shiftP[v]);
+      __m256d square = m[v].mulSub(x, x, two[v], shiftTwo[v]);
       v0[v] = _mm256_blendv_pd(square, mixed, isOne);
       v1[v] = _mm256_blendv_pd(mixed, square, isOne);
     }
@@ -244,17 +253,17 @@ uint64_t strongLucasTest_x86_avx2(const primesieve::SimdCandidates& c)
   {
     __m256d zero = _mm256_setzero_pd();
     __m256i s = _mm256_load_si256((const __m256i*) &c.s[v * 4]);
-    __m256d minusTwo = m[v].sub(zero, two[v]);
-    __m256d minusP = m[v].sub(zero, P[v]);
-    uint64_t pass = (equalMask_x86_avx2(v0[v], two[v]) &
-                     equalMask_x86_avx2(v1[v], P[v])) |
-                    (equalMask_x86_avx2(v0[v], minusTwo) &
-                     equalMask_x86_avx2(v1[v], minusP));
+    __m256d minusTwo = _mm256_sub_pd(zero, two[v]);
+    __m256d minusP = _mm256_sub_pd(zero, P[v]);
+    uint64_t pass = (m[v].congruentMask(v0[v], two[v]) &
+                     m[v].congruentMask(v1[v], P[v])) |
+                    (m[v].congruentMask(v0[v], minusTwo) &
+                     m[v].congruentMask(v1[v], minusP));
 
     for (uint64_t r = 1; r < c.maxS; r++)
     {
-      pass |= lessMask_x86_avx2(r, s) & equalMask_x86_avx2(v0[v], zero);
-      v0[v] = m[v].sub(m[v].mul(v0[v], v0[v]), two[v]);
+      pass |= lessMask_x86_avx2(r, s) & m[v].congruentMask(v0[v], zero);
+      v0[v] = m[v].mulSub(v0[v], v0[v], two[v], shiftTwo[v]);
     }
 
     result |= pass << (v * 4);
@@ -284,7 +293,11 @@ inline uint64_t strongTests_x86_avx2(const primesieve::SimdCandidates& c,
     case 1: return strongTests_x86_avx2<1>(c, isBase2);
     case 2: return strongTests_x86_avx2<2>(c, isBase2);
     case 3: return strongTests_x86_avx2<3>(c, isBase2);
-    default: return strongTests_x86_avx2<4>(c, isBase2);
+    case 4: return strongTests_x86_avx2<4>(c, isBase2);
+    case 5: return strongTests_x86_avx2<5>(c, isBase2);
+    case 6: return strongTests_x86_avx2<6>(c, isBase2);
+    case 7: return strongTests_x86_avx2<7>(c, isBase2);
+    default: return strongTests_x86_avx2<8>(c, isBase2);
   }
 }
 
