@@ -116,8 +116,16 @@ struct Montgomery
 
   ALWAYS_INLINE uint64_t mul(uint64_t a, uint64_t b) const
   {
+#if defined(__SIZEOF_INT128__)
+    // A single 128-bit product is faster than
+    // computing its two halves separately
+    __uint128_t ab = (__uint128_t) a * b;
+    uint64_t high = (uint64_t) (ab >> 64);
+    uint64_t m = (uint64_t) ab * inverse;
+#else
     uint64_t high = mulhi64(a, b);
     uint64_t m = a * b * inverse;
+#endif
     uint64_t mnHigh = mulhi64(m, n);
     uint64_t res = high - mnHigh;
     return (high < mnHigh) ? res + n : res;

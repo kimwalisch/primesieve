@@ -1,6 +1,7 @@
 Changes in version 13.1, 23/12/2026
 ===================================
 
+* BailliePSW.cpp: Use a single 128-bit product, about 14% faster scalar test with Clang.
 * BailliePSW.cpp: Vectorize using AVX512 IFMA and AVX2, with runtime dispatch.
 * BailliePSW.cpp: Find Selfridge's D using lookup masks, about 8% faster.
 * BailliePSW.cpp: Speed up the Lucas test by about 1.4x using a sequence with Q = 1.
