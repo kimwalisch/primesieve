@@ -96,22 +96,38 @@ struct ModDouble_x86_avx2
   /// by 1/2 so that the remainder is in (-n, n) and the corrections
   /// of lines 7 and 8 are not needed.
   ///
+  /// Why this is correct: a rounded operation has a relative error
+  /// of at most eps, which is 2^-53 when rounding to nearest and
+  /// 2^-52 otherwise. Let t = (a * b - c) / n and let v be
+  /// h * inverse - s as computed. The 3 main rounding errors (of h,
+  /// inverse and v) apply to values of size at most about
+  /// |a * b| / n <= n, hence v = t + 1/2 + e where |e| is at most
+  /// 3 * n * eps plus a negligible term. This is < 0.4 since
+  /// n < 2^50 when rounding to nearest and n < 2^49 otherwise.
+  /// q = floor(v) then satisfies |t - q| < 0.9, hence the result
+  /// r = a * b - c - q * n has |r| < 0.9 * n and can be used as
+  /// a or b again.
+  ///
+  /// r is computed exactly: h + l = a * b holds in all rounding
+  /// modes and |l| < 2^48. Hence h - q * n = r + c - l and l - c
+  /// are integers of size < 2^53, which doubles represent exactly,
+  /// and so is their sum r.
+  ///
   AVX2_HELPER __m256d mulSub(__m256d a, __m256d b, __m256d c, __m256d s) const
   {
     // h + l = a * b exactly. The compiler must not see that
     // h = a * b, or it could use that to rewrite l.
     __m256d h = opaque_x86_avx2(_mm256_mul_pd(a, b));
     __m256d l = _mm256_fmsub_pd(a, b, h);
-    // h * inverse - s = (a * b - c) / n + 1/2 with an error < 0.4,
-    // hence |a * b - c - q * n| < 0.9 * n. This requires n < 2^50
-    // when rounding to nearest and n < 2^49 otherwise.
     __m256d q = _mm256_floor_pd(_mm256_fmsub_pd(h, inverse, s));
-    // (h - q * n) + (l - c) = a * b - c - q * n, all exact
+    // (h - q * n) + (l - c)
     __m256d d = _mm256_fnmadd_pd(q, n, h);
     return _mm256_add_pd(d, _mm256_sub_pd(l, c));
   }
 
-  /// Lanes with a = b (mod n), for |a - b| <= 2 * n
+  /// Lanes with a = b (mod n), for |a - b| <= 2 * n. If a - b is
+  /// k * n then diff * inverse is very close to k, hence q = k and
+  /// r = 0. Otherwise diff - q * n != 0 for every integer q.
   AVX2_HELPER uint64_t congruentMask(__m256d a, __m256d b) const
   {
     __m256d diff = _mm256_sub_pd(a, b);
