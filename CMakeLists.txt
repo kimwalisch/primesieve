@@ -84,6 +84,7 @@ set(BIN_SRC src/app/CmdOptions.cpp
 
 set(LIB_SRC src/api-c.cpp
             src/api.cpp
+            src/BailliePSW.cpp
             src/CountPrintPrimes.cpp
             src/CpuInfo.cpp
             src/Erat.cpp

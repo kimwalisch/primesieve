@@ -35,7 +35,7 @@ void SievingPrimes::init(Erat* erat,
 {
   ASSERT(PreSieve::getMaxPrime() >= 7);
   uint64_t start = PreSieve::getMaxPrime() + 2;
-  uint64_t stop = isqrt(erat->getStop());
+  uint64_t stop = erat->getMaxSievingPrime();
   Erat::init(start, stop, sieveSize, memoryPool);
 
   ASSERT(start % 2 == 1);

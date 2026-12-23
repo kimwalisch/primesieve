@@ -21,6 +21,11 @@ which improves the cache efficiency when generating primes > 2<sup>32</sup>.
 primesieve uses 8 bytes per sieving prime, in practice its memory usage is about
 $\pi(\sqrt{n})\times 8$ bytes per thread.
 
+If the sieving distance is tiny compared to $\sqrt{n}$ primesieve only sieves using small primes
+and tests the remaining numbers using the
+[Baillie-PSW primality test](https://en.wikipedia.org/wiki/Baillie%E2%80%93PSW_primality_test),
+which is exact up to 2<sup>64</sup>.
+
 * [More algorithm details](doc/ALGORITHMS.md)
 
 ## Installation

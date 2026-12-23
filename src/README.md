@@ -17,7 +17,9 @@
   holds the 8 offsets ```k = { 7, 11, 13, 17, 19, 23, 29, 31 }```.
   Its main methods are ```addSievingPrime(prime)``` which is called
   consecutively for all primes ≤ sqrt(n) and ```sieveSegment()``` which
-  sieves the next segment. Erat uses the EratSmall, EratMedium and
+  sieves the next segment. If the sieving distance is tiny only small
+  sieving primes are used and ```sieveSegment()``` removes the remaining
+  composites using BailliePSW. Erat uses the EratSmall, EratMedium and
   EratBig classes to cross-off multiples.
 
 * **EratSmall** crosses off the multiples of small sieving primes in
@@ -62,7 +64,12 @@
   the result in the sieve array. Pre-sieving provides a speedup of up to 30%
   when sieving the primes < 10^10.
 
-* **SievingPrimes** is used to generate the sieving primes ≤ sqrt(stop).
+* **BailliePSW** removes the composites from a sieve array using the
+  Baillie-PSW primality test, which is exact for numbers < 2^64. It tests
+  4 candidates at once to make use of the CPU's parallelism.
+
+* **SievingPrimes** is used to generate the sieving primes ≤ sqrt(stop),
+  or fewer if the sieving distance is tiny.
   SievingPrimes is used by the CountPrintPrimes and PrimeGenerator classes.
 
 * **CountPrintPrimes** is used for counting primes and for printing

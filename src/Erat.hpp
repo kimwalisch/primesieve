@@ -35,6 +35,7 @@ class Erat
 {
 public:
   uint64_t getStop() const;
+  uint64_t getMaxSievingPrime() const;
 
 protected:
   /// Sieve primes >= start_
@@ -56,6 +57,10 @@ protected:
   static uint64_t nextPrime(uint64_t, uint64_t);
 
 private:
+  /// Sieving primes are <= maxSievingPrime_. If it is < sqrt(stop_)
+  /// the remaining candidates are tested using Baillie-PSW.
+  uint64_t maxSievingPrime_ = 0;
+  bool testPrimality_ = false;
   uint64_t maxEratSmall_ = 0;
   uint64_t maxEratMedium_ = 0;
   /// Size of the overflow area after the sieve array
@@ -67,6 +72,7 @@ private:
   EratBig eratBig_;
   EratMedium eratMedium_;
   static uint64_t byteRemainder(uint64_t);
+  static uint64_t getSievingLimit(uint64_t, uint64_t);
   static uint64_t getL1CacheSize();
   void initAlgorithms(uint64_t maxSieveBytes, MemoryPool&);
   void preSieve();
@@ -114,6 +120,11 @@ ALWAYS_INLINE void Erat::addSievingPrime(uint64_t prime)
 ALWAYS_INLINE uint64_t Erat::getStop() const
 {
   return stop_;
+}
+
+ALWAYS_INLINE uint64_t Erat::getMaxSievingPrime() const
+{
+  return maxSievingPrime_;
 }
 
 } // namespace

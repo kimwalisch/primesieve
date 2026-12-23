@@ -82,6 +82,15 @@ constexpr int MAX_CACHE_LINE_SIZE = 512;
 ///
 constexpr double FACTOR_SIEVESIZE = 2.0;
 
+/// If (stop - start) < sqrt(stop) / BAILLIE_PSW_THRESHOLD we
+/// only sieve using small primes and then test the remaining
+/// candidates using the Baillie-PSW primality test.
+///
+constexpr uint64_t BAILLIE_PSW_THRESHOLD = 100;
+
+/// Largest sieving prime used together with Baillie-PSW
+constexpr uint64_t BAILLIE_PSW_MAX_SIEVING_PRIME = 1 << 16;
+
 /// Sieving primes <= (L1D_CACHE_BYTES * FACTOR_ERATSMALL) are
 /// processed in EratSmall. When FACTOR_ERATSMALL is small fewer
 /// sieving primes are processed in EratSmall.cpp and more sieving

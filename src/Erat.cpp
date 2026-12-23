@@ -9,6 +9,7 @@
 /// file in the top level directory.
 ///
 
+#include "BailliePSW.hpp"
 #include "CpuInfo.hpp"
 #include "Erat.hpp"
 #include "EratSmall.hpp"
@@ -75,6 +76,8 @@ void Erat::init(uint64_t start,
 
   start_ = start;
   stop_ = stop;
+  maxSievingPrime_ = getSievingLimit(start, stop);
+  testPrimality_ = maxSievingPrime_ < isqrt(stop);
 
   // Convert KiB to bytes
   uint64_t maxSieveBytes = maxSieveSize << 10;
@@ -99,7 +102,6 @@ uint64_t Erat::getL1CacheSize()
 void Erat::initAlgorithms(uint64_t maxSieveBytes,
                           MemoryPool& memoryPool)
 {
-  uint64_t sqrtStop = isqrt(stop_);
   uint64_t l1CacheSize = getL1CacheSize();
   l1CacheSize = inBetween(16 << 10, l1CacheSize, 8192 << 10);
 
@@ -112,7 +114,7 @@ void Erat::initAlgorithms(uint64_t maxSieveBytes,
   uint64_t minSieveBytes = std::min(l1CacheSize, maxSieveBytes);
 
   // ================================================================
-  // 2. sieveBytes = sqrt(stop) * FACTOR_SIEVESIZE
+  // 2. sieveBytes = maxSievingPrime * FACTOR_SIEVESIZE
   // ================================================================
 
   // Using a larger FACTOR_SIEVESIZE increases the segment size
@@ -121,7 +123,7 @@ void Erat::initAlgorithms(uint64_t maxSieveBytes,
   // a larger segment size is less cache efficient and hence
   // performance may deteriorate on CPUs with limited L2 cache
   // bandwidth (especially when using multi-threading).
-  uint64_t sieveBytes = uint64_t(sqrtStop * config::FACTOR_SIEVESIZE);
+  uint64_t sieveBytes = uint64_t(maxSievingPrime_ * config::FACTOR_SIEVESIZE);
 
   // ================================================================
   // 3. sieveBytes = minSieveBytes * x
@@ -163,7 +165,7 @@ void Erat::initAlgorithms(uint64_t maxSieveBytes,
   // 6. EratBig requires a power of 2 sieve size
   // ================================================================
 
-  if (sqrtStop > maxEratMedium_)
+  if (maxSievingPrime_ > maxEratMedium_)
   {
     sieveBytes = floorPow2(sieveBytes);
     minSieveBytes = std::min(l1CacheSize, sieveBytes);
@@ -175,8 +177,8 @@ void Erat::initAlgorithms(uint64_t maxSieveBytes,
   // 7. Ensure we allocate the smallest possible amount of memory
   // ================================================================
 
-  maxEratSmall_ = std::min(maxEratSmall_, sqrtStop);
-  maxEratMedium_ = std::min(maxEratMedium_, sqrtStop);
+  maxEratSmall_ = std::min(maxEratSmall_, maxSievingPrime_);
+  maxEratMedium_ = std::min(maxEratMedium_, maxSievingPrime_);
 
   // ================================================================
   // 8. Initialize segment bounds
@@ -218,7 +220,7 @@ void Erat::initAlgorithms(uint64_t maxSieveBytes,
   // and the EratBig algorithm is not used, then
   // we can allocate a smaller sieve array.
   if (segmentHigh_ >= stop_ &&
-      sqrtStop <= maxEratMedium_)
+      maxSievingPrime_ <= maxEratMedium_)
   {
     uint64_t rem = byteRemainder(stop_);
     uint64_t dist = (stop_ - rem) - segmentLow_;
@@ -236,17 +238,37 @@ void Erat::initAlgorithms(uint64_t maxSieveBytes,
   sieve_.reserve((sieveBytes + overflowBytes_) / sizeof(uint64_t));
   sieve_.resize(sieveBytes / sizeof(uint64_t));
 
-  if (sqrtStop > PreSieve::getMaxPrime())
+  if (maxSievingPrime_ > PreSieve::getMaxPrime())
     eratSmall_.init(stop_, l1CacheSize, maxEratSmall_, memoryPool);
-  if (sqrtStop > maxEratSmall_)
+  if (maxSievingPrime_ > maxEratSmall_)
     eratMedium_.init(stop_, maxEratMedium_, maxAlignedMedium, memoryPool);
-  if (sqrtStop > maxEratMedium_)
-    eratBig_.init(stop_, sqrtStop, sieve_, memoryPool);
+  if (maxSievingPrime_ > maxEratMedium_)
+    eratBig_.init(stop_, maxSievingPrime_, sieve_, memoryPool);
 }
 
 bool Erat::hasNextSegment() const
 {
   return segmentLow_ < stop_;
+}
+
+/// Sieving with all primes <= sqrt(stop) is inefficient if the
+/// sieving distance is tiny. In this case we sieve using fewer
+/// primes and test the remaining candidates using Baillie-PSW.
+/// SievingPrimes is never affected, as its distance is large.
+///
+uint64_t Erat::getSievingLimit(uint64_t start, uint64_t stop)
+{
+  uint64_t sqrtStop = isqrt(stop);
+  uint64_t dist = stop - start;
+
+  if (dist >= sqrtStop / config::BAILLIE_PSW_THRESHOLD)
+    return sqrtStop;
+
+  uint64_t minLimit = PreSieve::getMaxPrime();
+  uint64_t maxLimit = config::BAILLIE_PSW_MAX_SIEVING_PRIME;
+  uint64_t limit = inBetween(minLimit, dist, maxLimit);
+
+  return std::min(limit, sqrtStop);
 }
 
 uint64_t Erat::byteRemainder(uint64_t n)
@@ -259,6 +281,8 @@ uint64_t Erat::byteRemainder(uint64_t n)
 
 void Erat::sieveSegment()
 {
+  uint64_t low = segmentLow_;
+
   if (segmentHigh_ < stop_)
   {
     preSieve();
@@ -272,6 +296,9 @@ void Erat::sieveSegment()
   }
   else
     sieveLastSegment();
+
+  if_unlikely(testPrimality_)
+    removeComposites(sieve_, low, maxSievingPrime_);
 }
 
 void Erat::sieveLastSegment()

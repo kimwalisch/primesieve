@@ -84,6 +84,20 @@ efficiently uses the CPU's multi level cache hierarchy.
  * Uses a custom memory pool (for small, medium & big sieving primes).
  * Multi-threaded using C++11 ```std::async```.
 
+### Tiny intervals
+
+Generating the sieving primes ≤ sqrt(stop) dominates the run-time of the
+sieve of Eratosthenes if the sieving distance is tiny, e.g. it takes
+about 0.2 seconds near 10<sup>18</sup>. Hence if stop - start &lt;
+sqrt(stop) / 100 primesieve only crosses off the multiples of primes ≤
+min(max(stop - start, 163), 2<sup>16</sup>) and then removes the remaining
+composites from the sieve array using the
+[Baillie-PSW primality test](https://en.wikipedia.org/wiki/Baillie%E2%80%93PSW_primality_test):
+a strong probable prime test to base 2 followed by a strong Lucas test.
+No composite < 2<sup>64</sup> passes both tests. Since the composites are
+removed from the sieve array itself, the code that converts 1 bits into
+primes is the same in both cases.
+
 ### Highly optimized inner loop
 
 Each iteration of primesieve's inner sieving loop crosses off the 8
