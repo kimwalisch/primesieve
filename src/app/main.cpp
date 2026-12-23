@@ -59,6 +59,26 @@ bool has_avx2();
 
 #endif
 
+#if defined(ENABLE_MULTIARCH_AVX2_FMA)
+
+namespace primesieve {
+
+bool has_avx2_fma();
+
+} // namespace
+
+#endif
+
+#if defined(ENABLE_MULTIARCH_AVX512_IFMA)
+
+namespace primesieve {
+
+bool has_avx512_ifma();
+
+} // namespace
+
+#endif
+
 #if defined(ENABLE_MULTIARCH_AVX512_BW)
 
 namespace primesieve {
@@ -291,6 +311,15 @@ void cpuInfo()
       std::cout << "Has AVX2: no" << std::endl;
   #endif
 
+  #if defined(ENABLE_AVX2_FMA)
+    std::cout << "Has AVX2 FMA: yes" << std::endl;
+  #elif defined(ENABLE_MULTIARCH_AVX2_FMA)
+    if (primesieve::has_avx2_fma())
+      std::cout << "Has AVX2 FMA: yes" << std::endl;
+    else
+      std::cout << "Has AVX2 FMA: no" << std::endl;
+  #endif
+
   #if defined(ENABLE_AVX512_BW)
     std::cout << "Has AVX512 BW: yes" << std::endl;
   #elif defined(ENABLE_MULTIARCH_AVX512_BW)
@@ -298,6 +327,15 @@ void cpuInfo()
       std::cout << "Has AVX512 BW: yes" << std::endl;
     else
       std::cout << "Has AVX512 BW: no" << std::endl;
+  #endif
+
+  #if defined(ENABLE_AVX512_IFMA)
+    std::cout << "Has AVX512 IFMA: yes" << std::endl;
+  #elif defined(ENABLE_MULTIARCH_AVX512_IFMA)
+    if (primesieve::has_avx512_ifma())
+      std::cout << "Has AVX512 IFMA: yes" << std::endl;
+    else
+      std::cout << "Has AVX512 IFMA: no" << std::endl;
   #endif
 
   #if defined(ENABLE_AVX512_VBMI2)

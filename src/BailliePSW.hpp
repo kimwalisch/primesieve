@@ -15,6 +15,26 @@
 
 namespace primesieve {
 
+/// Candidates tested by the SIMD versions of the Baillie-PSW test,
+/// one entry per candidate. Numbers are in the Montgomery form
+/// of the SIMD kernel that tests them.
+///
+struct SimdCandidates
+{
+  static constexpr int SIZE = 32;
+
+  alignas(64) uint64_t n[SIZE];
+  // Base-2 test: n - 1 = d * 2^s, Lucas test: n + 1 = d * 2^s
+  alignas(64) uint64_t d[SIZE];
+  alignas(64) uint64_t s[SIZE];
+  // Base-2 test: a = 1, Lucas test: a = 2 and b = P
+  alignas(64) uint64_t a[SIZE];
+  alignas(64) uint64_t b[SIZE];
+  // Bitwise OR of all d and maximum of all s
+  uint64_t allBits;
+  uint64_t maxS;
+};
+
 /// Unset the bits of the composite numbers in a sieve array whose
 /// multiples of primes <= maxSievingPrime have been crossed off.
 /// Uses the Baillie-PSW primality test which is exact < 2^64.

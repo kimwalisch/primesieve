@@ -111,13 +111,17 @@ set(LIB_SRC src/api-c.cpp
 if(WITH_MULTIARCH)
     include("${PROJECT_SOURCE_DIR}/cmake/multiarch_x86_popcnt.cmake")
     include("${PROJECT_SOURCE_DIR}/cmake/multiarch_avx2.cmake")
+    include("${PROJECT_SOURCE_DIR}/cmake/multiarch_avx2_fma.cmake")
     include("${PROJECT_SOURCE_DIR}/cmake/multiarch_avx512_bw.cmake")
     include("${PROJECT_SOURCE_DIR}/cmake/multiarch_avx512_vbmi2.cmake")
+    include("${PROJECT_SOURCE_DIR}/cmake/multiarch_avx512_ifma.cmake")
 
     if(PRIMESIEVE_MULTIARCH_X86_POPCNT OR
        PRIMESIEVE_MULTIARCH_AVX2 OR
+       PRIMESIEVE_MULTIARCH_AVX2_FMA OR
        PRIMESIEVE_MULTIARCH_AVX512_BW OR
-       PRIMESIEVE_MULTIARCH_AVX512_VBMI2)
+       PRIMESIEVE_MULTIARCH_AVX512_VBMI2 OR
+       PRIMESIEVE_MULTIARCH_AVX512_IFMA)
         set(LIB_SRC ${LIB_SRC} src/arch/x86/cpuid.cpp)
     else()
         include("${PROJECT_SOURCE_DIR}/cmake/multiarch_arm_sve.cmake")

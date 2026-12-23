@@ -6,6 +6,10 @@
 ///         < 2^64 that passes both tests, this has been verified
 ///         using Jan Feitsma's table of base-2 pseudoprimes.
 ///
+///         Multiple candidates are tested at once: using interleaved
+///         scalar code, or using AVX512 IFMA or AVX2 if the CPU
+///         supports these instruction sets.
+///
 /// Copyright (C) 2026 Kim Walisch, <kim.walisch@gmail.com>
 ///
 /// This file is distributed under the BSD License. See the COPYING
@@ -14,6 +18,7 @@
 
 #include "BailliePSW.hpp"
 
+#include <primesieve/cpu_arch_macros.hpp>
 #include <primesieve/forward.hpp>
 #include <primesieve/macros.hpp>
 #include <primesieve/pmath.hpp>
@@ -21,6 +26,7 @@
 #include <primesieve/util.hpp>
 
 #include <stdint.h>
+#include <algorithm>
 #include <cstddef>
 
 #if !defined(__SIZEOF_INT128__) && \
@@ -29,6 +35,26 @@
      defined(_M_ARM64))
   #include <intrin.h>
   #define HAS_UMULH
+#endif
+
+#if defined(ENABLE_AVX512_IFMA)
+  #include "BailliePSW_x86_avx512.hpp"
+  #define BAILLIEPSW_DEFAULT_TEST Avx512Test
+#elif defined(ENABLE_AVX2_FMA)
+  #include "BailliePSW_x86_avx2.hpp"
+  #define BAILLIEPSW_DEFAULT_TEST Avx2Test
+#else
+  #define BAILLIEPSW_DEFAULT_TEST ScalarTest
+#endif
+
+#if defined(ENABLE_MULTIARCH_AVX512_IFMA)
+  #include <primesieve/cpu_supports_avx512_ifma.hpp>
+  #include "BailliePSW_x86_avx512.hpp"
+#endif
+
+#if defined(ENABLE_MULTIARCH_AVX2_FMA)
+  #include <primesieve/cpu_supports_avx2_fma.hpp>
+  #include "BailliePSW_x86_avx2.hpp"
 #endif
 
 namespace {
@@ -190,9 +216,10 @@ int64_t findD(uint64_t n)
   }
 }
 
-/// Strong probable prime test to base 2
-void strongTest(const Array<uint64_t, LANES>& n,
-                Array<bool, LANES>& isPrp)
+/// Strong probable prime test to base 2 of LANES numbers,
+/// returns a bit mask of the numbers which pass.
+///
+uint64_t strongTest(const uint64_t* n)
 {
   Montgomery m[LANES];
   uint64_t d[LANES];
@@ -220,23 +247,28 @@ void strongTest(const Array<uint64_t, LANES>& n,
     }
   }
 
+  uint64_t result = 0;
+
   for (int i = 0; i < LANES; i++)
   {
-    isPrp[i] = x[i] == m[i].one || x[i] == m[i].minusOne;
+    bool pass = x[i] == m[i].one || x[i] == m[i].minusOne;
 
-    for (uint64_t r = 1; r < s[i] && !isPrp[i]; r++)
+    for (uint64_t r = 1; r < s[i] && !pass; r++)
     {
       x[i] = m[i].mul(x[i], x[i]);
-      isPrp[i] = x[i] == m[i].minusOne;
+      pass = x[i] == m[i].minusOne;
     }
+
+    result |= (uint64_t) pass << i;
   }
+
+  return result;
 }
 
 /// Strong Lucas probable prime test with P = 1, Q = (1 - D) / 4.
 /// V_2k / Q^k of this sequence is V_k of the sequence with
 /// P = 1/Q - 2 and Q = 1, which is cheaper to compute.
-void strongLucasTest(const Array<uint64_t, LANES>& n,
-                     Array<bool, LANES>& isPrp)
+uint64_t strongLucasTest(const uint64_t* n)
 {
   Montgomery m[LANES];
   uint64_t d[LANES];
@@ -246,6 +278,7 @@ void strongLucasTest(const Array<uint64_t, LANES>& n,
   // V_k and V_k+1 of the Lucas sequence with Q = 1
   uint64_t v0[LANES];
   uint64_t v1[LANES];
+  uint64_t valid = 0;
   uint64_t allBits = 0;
 
   for (int i = 0; i < LANES; i++)
@@ -253,7 +286,7 @@ void strongLucasTest(const Array<uint64_t, LANES>& n,
     m[i].init(n[i]);
     int64_t D = findD(n[i]);
     uint64_t invQ = (D != 0) ? m[i].reciprocal((1 - D) / 4) : 0;
-    isPrp[i] = invQ != 0;
+    valid |= (uint64_t) (invQ != 0) << i;
     s[i] = trailingZeros(n[i] + 1);
     d[i] = (n[i] + 1) >> s[i];
     two[i] = m[i].add(m[i].one, m[i].one);
@@ -277,6 +310,8 @@ void strongLucasTest(const Array<uint64_t, LANES>& n,
     }
   }
 
+  uint64_t result = 0;
+
   for (int i = 0; i < LANES; i++)
   {
     // U_d = 0 or V_d = 0 of the sequence with P = 1
@@ -292,16 +327,155 @@ void strongLucasTest(const Array<uint64_t, LANES>& n,
       v0[i] = m[i].sub(m[i].mul(v0[i], v0[i]), two[i]);
     }
 
-    isPrp[i] = isPrp[i] && pass;
+    result |= (uint64_t) pass << i;
   }
+
+  return result & valid;
 }
 
+/// Each test has a static test(n, size, isBase2) method which
+/// runs the base-2 test or the Lucas test on n[0, size) and returns
+/// a bit mask of the numbers which pass. n must have LANES elements.
+///
+struct ScalarTest
+{
+  static constexpr int LANES = ::LANES;
+
+  static uint64_t test(const uint64_t* n, int /* size */, bool isBase2)
+  {
+    return isBase2 ? strongTest(n) : strongLucasTest(n);
+  }
+};
+
+#if defined(ENABLE_AVX512_IFMA) || \
+    defined(ENABLE_AVX2_FMA) || \
+    defined(ENABLE_MULTIARCH_AVX512_IFMA) || \
+    defined(ENABLE_MULTIARCH_AVX2_FMA)
+
+/// Scalar part of the SIMD tests. The kernel uses Montgomery
+/// arithmetic with R = 2^radixBits, radixBits = 0 means ordinary
+/// modular arithmetic. Returns a bit mask of the candidates which
+/// may be prime.
+///
+uint64_t initCandidates(SimdCandidates& c,
+                        const uint64_t* n,
+                        int lanes,
+                        bool isBase2,
+                        int radixBits)
+{
+  uint64_t valid = 0;
+  uint64_t allBits = 0;
+  uint64_t maxS = 0;
+
+  for (int i = 0; i < lanes; i++)
+  {
+    // m.one = R mod n of the kernel's arithmetic
+    Montgomery m;
+    m.n = n[i];
+    m.one = 1;
+
+    if (radixBits == 52)
+      m.one = (1ull << 52) % n[i];
+    else if (radixBits == 104)
+    {
+      // 2^104 = 2^64 * 2^40, m.one = 2^64 mod n
+      m.init(n[i]);
+      uint64_t x = m.one;
+      for (int j = 0; j < 10; j++)
+        x = m.add(x, x);
+      x = m.mul(x, x);
+      m.one = m.mul(x, x);
+    }
+
+    uint64_t number = isBase2 ? n[i] - 1 : n[i] + 1;
+    c.n[i] = n[i];
+    c.s[i] = trailingZeros(number);
+    c.d[i] = number >> c.s[i];
+    allBits |= c.d[i];
+    maxS = std::max(maxS, c.s[i]);
+
+    if (isBase2)
+    {
+      c.a[i] = m.one;
+      valid |= 1ull << i;
+    }
+    else
+    {
+      int64_t D = findD(n[i]);
+      uint64_t invQ = (D != 0) ? m.reciprocal((1 - D) / 4) : 0;
+      c.a[i] = m.add(m.one, m.one);
+      c.b[i] = m.sub(invQ, c.a[i]);
+      valid |= (uint64_t) (invQ != 0) << i;
+    }
+  }
+
+  c.allBits = allBits;
+  c.maxS = maxS;
+
+  return valid;
+}
+
+#endif
+
+#if defined(ENABLE_AVX512_IFMA) || \
+    defined(ENABLE_MULTIARCH_AVX512_IFMA)
+
+/// 32 candidates are tested at once using AVX512 IFMA
+struct Avx512Test
+{
+  static constexpr int LANES = SimdCandidates::SIZE;
+
+  static uint64_t test(const uint64_t* n, int size, bool isBase2)
+  {
+    // Only use as many vectors as needed
+    int vecs = (size + 7) / 8;
+    bool is52 = *std::max_element(n, n + vecs * 8) < (1ull << 52);
+
+    SimdCandidates c;
+    uint64_t valid = initCandidates(c, n, vecs * 8, isBase2, is52 ? 52 : 104);
+    return valid & strongTests_x86_avx512(c, vecs, is52, isBase2);
+  }
+};
+
+#endif
+
+#if defined(ENABLE_AVX2_FMA) || \
+    defined(ENABLE_MULTIARCH_AVX2_FMA)
+
+/// 16 candidates < 2^50 are tested at once using AVX2 & FMA
+struct Avx2Test
+{
+  static constexpr int LANES = 16;
+
+  static uint64_t test(const uint64_t* n, int size, bool isBase2)
+  {
+    int vecs = (size + 3) / 4;
+
+    // The AVX2 kernels require n < 2^50 and rounding to nearest
+    if (*std::max_element(n, n + vecs * 4) >= (1ull << 50) ||
+        !isRoundingToNearest_x86_avx2())
+    {
+      uint64_t result = 0;
+      for (int i = 0; i < size; i += ScalarTest::LANES)
+        result |= ScalarTest::test(&n[i], ScalarTest::LANES, isBase2) << i;
+      return result;
+    }
+
+    SimdCandidates c;
+    uint64_t valid = initCandidates(c, n, vecs * 4, isBase2, 0);
+    return valid & strongTests_x86_avx2(c, vecs, isBase2);
+  }
+};
+
+#endif
+
 /// Candidates waiting to be tested
+template <int SIZE>
 struct Batch
 {
-  Array<uint64_t, LANES> n;
-  Array<uint64_t*, LANES> word;
-  Array<uint64_t, LANES> bit;
+  Array<uint64_t, SIZE> n;
+  Array<uint64_t*, SIZE> word;
+  Array<uint64_t, SIZE> bit;
   int size = 0;
 
   void push(uint64_t number, uint64_t* sieveWord, uint64_t sieveBit)
@@ -317,50 +491,42 @@ struct Batch
 /// batch is tested to base 2 and the candidates which pass are added
 /// to lucas, otherwise batch is tested using the Lucas test.
 ///
-void testBatch(Batch& batch, Batch* lucas)
+template <typename Test>
+void testBatch(Batch<Test::LANES>& batch,
+               Batch<Test::LANES>* lucas)
 {
-  Array<bool, LANES> isPrp;
-
   // Unused lanes repeat the first candidate
-  for (int i = batch.size; i < LANES; i++)
+  for (int i = batch.size; i < Test::LANES; i++)
     batch.n[i] = batch.n[0];
 
-  if (lucas)
-    strongTest(batch.n, isPrp);
-  else
-    strongLucasTest(batch.n, isPrp);
+  uint64_t isPrp = Test::test(batch.n.data(), batch.size, lucas != nullptr);
 
   for (int i = 0; i < batch.size; i++)
   {
-    if (!isPrp[i])
+    if (!((isPrp >> i) & 1))
       *batch.word[i] &= ~batch.bit[i];
     else if (lucas)
     {
       lucas->push(batch.n[i], batch.word[i], batch.bit[i]);
-      if (lucas->size == LANES)
-        testBatch(*lucas, nullptr);
+      if (lucas->size == Test::LANES)
+        testBatch<Test>(*lucas, nullptr);
     }
   }
 
   batch.size = 0;
 }
 
-} // namespace
-
-namespace primesieve {
-
-void removeComposites(Vector<uint64_t>& sieve,
-                      uint64_t low,
-                      uint64_t maxSievingPrime)
+template <typename Test>
+void testCandidates(Vector<uint64_t>& sieve,
+                    uint64_t low,
+                    uint64_t maxSievingPrime)
 {
-  // findD() requires candidates without prime factors <= 17
-  ASSERT(maxSievingPrime >= 17);
   // Smaller candidates have no prime factor, they are primes
   uint64_t maxSquare = maxSievingPrime * maxSievingPrime;
   uint64_t* words = sieve.data();
   std::size_t size = sieve.size();
-  Batch base2;
-  Batch lucas;
+  Batch<Test::LANES> base2;
+  Batch<Test::LANES> lucas;
 
   for (std::size_t i = 0; i < size; i++, low += 8 * 30)
   {
@@ -374,16 +540,46 @@ void removeComposites(Vector<uint64_t>& sieve,
       if (n > maxSquare)
       {
         base2.push(n, &words[i], to_littleendian(bit));
-        if (base2.size == LANES)
-          testBatch(base2, &lucas);
+        if (base2.size == Test::LANES)
+          testBatch<Test>(base2, &lucas);
       }
     }
   }
 
   if (base2.size > 0)
-    testBatch(base2, &lucas);
+    testBatch<Test>(base2, &lucas);
   if (lucas.size > 0)
-    testBatch(lucas, nullptr);
+    testBatch<Test>(lucas, nullptr);
+}
+
+} // namespace
+
+namespace primesieve {
+
+void removeComposites(Vector<uint64_t>& sieve,
+                      uint64_t low,
+                      uint64_t maxSievingPrime)
+{
+  // findD() requires candidates without prime factors <= 17
+  ASSERT(maxSievingPrime >= 17);
+
+#if defined(ENABLE_MULTIARCH_AVX512_IFMA)
+  if (cpu_supports_avx512_ifma)
+  {
+    testCandidates<Avx512Test>(sieve, low, maxSievingPrime);
+    return;
+  }
+#endif
+
+#if defined(ENABLE_MULTIARCH_AVX2_FMA)
+  if (cpu_supports_avx2_fma)
+  {
+    testCandidates<Avx2Test>(sieve, low, maxSievingPrime);
+    return;
+  }
+#endif
+
+  testCandidates<BAILLIEPSW_DEFAULT_TEST>(sieve, low, maxSievingPrime);
 }
 
 } // namespace

@@ -24,7 +24,11 @@
 #define bit_AVX512F  (1 << 16)
 #define bit_AVX512BW (1 << 30)
 
+// %ebx bit flags
+#define bit_AVX512IFMA (1 << 21)
+
 // %ecx bit flags
+#define bit_FMA         (1 << 12)
 #define bit_AVX512VBMI  (1 << 1)
 #define bit_AVX512VBMI2 (1 << 6)
 #define bit_POPCNT      (1 << 23)
@@ -127,6 +131,66 @@ bool has_avx2()
     // fillNextPrimes_x86_avx2() requires AVX2 & BMI2
     return ((abcd[1] & bit_AVX2) == bit_AVX2 &&
             (abcd[1] & bit_BMI2) == bit_BMI2);
+  }();
+
+  return cached;
+}
+
+bool has_avx2_fma()
+{
+  static const bool cached = []() -> bool
+  {
+    int abcd[4];
+    run_cpuid(1, 0, abcd);
+    int osxsave_mask = (1 << 27);
+
+    if ((abcd[2] & bit_FMA) != bit_FMA)
+      return false;
+
+    // Ensure OS supports extended processor state management
+    if ((abcd[2] & osxsave_mask) != osxsave_mask)
+      return false;
+
+    uint64_t ymm_mask = XSTATE_SSE | XSTATE_YMM;
+    uint64_t xcr0 = get_xcr0();
+
+    // Check AVX OS support
+    if ((xcr0 & ymm_mask) != ymm_mask)
+      return false;
+
+    run_cpuid(7, 0, abcd);
+
+    // BailliePSW_x86_avx2.hpp requires AVX2 & FMA
+    return (abcd[1] & bit_AVX2) == bit_AVX2;
+  }();
+
+  return cached;
+}
+
+bool has_avx512_ifma()
+{
+  static const bool cached = []() -> bool
+  {
+    int abcd[4];
+    run_cpuid(1, 0, abcd);
+    int osxsave_mask = (1 << 27);
+
+    // Ensure OS supports extended processor state management
+    if ((abcd[2] & osxsave_mask) != osxsave_mask)
+      return false;
+
+    uint64_t zmm_mask = XSTATE_SSE | XSTATE_YMM | XSTATE_ZMM;
+    uint64_t xcr0 = get_xcr0();
+
+    // Check AVX512 OS support
+    if ((xcr0 & zmm_mask) != zmm_mask)
+      return false;
+
+    run_cpuid(7, 0, abcd);
+
+    // BailliePSW_x86_avx512.hpp requires AVX512F & AVX512IFMA
+    return ((abcd[1] & bit_AVX512F) == bit_AVX512F &&
+            (abcd[1] & bit_AVX512IFMA) == bit_AVX512IFMA);
   }();
 
   return cached;

@@ -55,14 +55,18 @@
 /// not inline SIMD code into scalar code, as SIMD instructions may
 /// leak into the scalar code path. Hence, this macro is NOINLINE
 /// with native MSVC, which is fine as primesieve's SIMD functions
-/// are long running. primecount inlines small SIMD helpers, hence
-/// it uses two macros: PRIMECOUNT_TARGET_ENTRY (same as this macro)
-/// and PRIMECOUNT_TARGET_ATTRIBUTE (empty with native MSVC).
+/// are long running.
+///
+/// PRIMESIEVE_TARGET_HELPER annotates small SIMD functions that are
+/// only called from SIMD functions of the same instruction set and
+/// that must be inlined for performance.
 ///
 #if __has_attribute(target)
   #define PRIMESIEVE_TARGET_ATTRIBUTE(isa) __attribute__((target(isa)))
+  #define PRIMESIEVE_TARGET_HELPER(isa) __attribute__((target(isa))) ALWAYS_INLINE
 #elif defined(_MSC_VER)
   #define PRIMESIEVE_TARGET_ATTRIBUTE(isa) NOINLINE
+  #define PRIMESIEVE_TARGET_HELPER(isa) ALWAYS_INLINE
 #endif
 
 #if __cplusplus >= 202002L && \

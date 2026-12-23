@@ -35,6 +35,8 @@ jobs:
             grep "^PRIMESIEVE_MULTIARCH_AVX2:INTERNAL=1$" CMakeCache.txt
             grep "^PRIMESIEVE_MULTIARCH_AVX512_BW:INTERNAL=1$" CMakeCache.txt
             grep "^PRIMESIEVE_MULTIARCH_AVX512_VBMI2:INTERNAL=1$" CMakeCache.txt
+            grep "^PRIMESIEVE_MULTIARCH_AVX2_FMA:INTERNAL=1$" CMakeCache.txt
+            grep "^PRIMESIEVE_MULTIARCH_AVX512_IFMA:INTERNAL=1$" CMakeCache.txt
             cmake --build . --parallel --verbose
       - name: CTest (unit tests)
         run: ctest -j2
@@ -97,6 +99,8 @@ jobs:
             grep "^PRIMESIEVE_MULTIARCH_AVX2:INTERNAL=1$" CMakeCache.txt
             grep "^PRIMESIEVE_MULTIARCH_AVX512_BW:INTERNAL=1$" CMakeCache.txt
             grep "^PRIMESIEVE_MULTIARCH_AVX512_VBMI2:INTERNAL=1$" CMakeCache.txt
+            grep "^PRIMESIEVE_MULTIARCH_AVX2_FMA:INTERNAL=1$" CMakeCache.txt
+            grep "^PRIMESIEVE_MULTIARCH_AVX512_IFMA:INTERNAL=1$" CMakeCache.txt
             cmake --build . --parallel --verbose
       - name: CTest (unit tests)
         run: ctest -j2
@@ -349,6 +353,8 @@ jobs:
             grep "^PRIMESIEVE_MULTIARCH_AVX2:INTERNAL=1$" CMakeCache.txt
             grep "^PRIMESIEVE_MULTIARCH_AVX512_BW:INTERNAL=1$" CMakeCache.txt
             grep "^PRIMESIEVE_MULTIARCH_AVX512_VBMI2:INTERNAL=1$" CMakeCache.txt
+            grep "^PRIMESIEVE_MULTIARCH_AVX2_FMA:INTERNAL=1$" CMakeCache.txt
+            grep "^PRIMESIEVE_MULTIARCH_AVX512_IFMA:INTERNAL=1$" CMakeCache.txt
             cmake --build . --parallel --verbose
       - name: CTest (unit tests)
         run: ctest -j2
@@ -375,6 +381,8 @@ jobs:
             if (-not (Select-String -Path CMakeCache.txt -Pattern '^PRIMESIEVE_MULTIARCH_AVX2:INTERNAL=1$' -Quiet)) { exit 1 }
             if (-not (Select-String -Path CMakeCache.txt -Pattern '^PRIMESIEVE_MULTIARCH_AVX512_BW:INTERNAL=1$' -Quiet)) { exit 1 }
             if (-not (Select-String -Path CMakeCache.txt -Pattern '^PRIMESIEVE_MULTIARCH_AVX512_VBMI2:INTERNAL=1$' -Quiet)) { exit 1 }
+            if (-not (Select-String -Path CMakeCache.txt -Pattern '^PRIMESIEVE_MULTIARCH_AVX2_FMA:INTERNAL=1$' -Quiet)) { exit 1 }
+            if (-not (Select-String -Path CMakeCache.txt -Pattern '^PRIMESIEVE_MULTIARCH_AVX512_IFMA:INTERNAL=1$' -Quiet)) { exit 1 }
             cmake --build . --config Release --target install
       - name: CTest (unit tests)
         run: ctest -j2 -C Release --output-on-failure

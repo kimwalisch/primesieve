@@ -30,6 +30,7 @@ $Src = @("../src/*.cpp", "../src/arch/x86/*.cpp", "../src/app/*.cpp") | ForEach-
 $ClangArgs = @(
     "-I../include", "-I../src", "-O3", "-mpopcnt", "-DNDEBUG",
     "-DENABLE_MULTIARCH_AVX2", "-DENABLE_MULTIARCH_AVX512_BW", "-DENABLE_MULTIARCH_AVX512_VBMI2",
+    "-DENABLE_MULTIARCH_AVX2_FMA", "-DENABLE_MULTIARCH_AVX512_IFMA",
     "-o", "primesieve.exe"
 )
 & clang++ $ClangArgs $Src

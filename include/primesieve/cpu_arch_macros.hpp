@@ -74,6 +74,23 @@
   #undef ENABLE_MULTIARCH_ARM_SVE
 #endif
 
+// BailliePSW.cpp SIMD algorithms
+#if defined(__AVX512F__) && \
+    defined(__AVX512IFMA__) && \
+    __has_include(<immintrin.h>)
+  #define ENABLE_AVX512_IFMA
+  #undef ENABLE_MULTIARCH_AVX512_IFMA
+  #undef ENABLE_MULTIARCH_AVX2_FMA
+// MSVC does not define __FMA__, but /arch:AVX2 enables FMA
+#elif defined(__AVX2__) && \
+      (defined(__FMA__) || \
+      (defined(_MSC_VER) && \
+      !defined(__clang__))) && \
+      __has_include(<immintrin.h>)
+  #define ENABLE_AVX2_FMA
+  #undef ENABLE_MULTIARCH_AVX2_FMA
+#endif
+
 // ARM NEON is supported by all 64-bit ARM CPUs. 32-bit ARM
 // uses the portable default algorithms, as NEON is optional
 // on 32-bit ARM and we use AArch64-only NEON intrinsics.
