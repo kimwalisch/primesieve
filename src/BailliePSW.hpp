@@ -19,6 +19,7 @@ namespace primesieve {
 /// multiples of primes <= maxSievingPrime have been crossed off.
 /// Uses the Baillie-PSW primality test which is exact < 2^64.
 /// @low: Lower bound of the sieve array.
+/// @maxSievingPrime: Must be >= 17.
 ///
 void removeComposites(Vector<uint64_t>& sieve,
                       uint64_t low,

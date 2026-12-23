@@ -151,10 +151,27 @@ int jacobi(int64_t a, uint64_t n)
 
 /// Selfridge's method: find the first D in 5, -7, 9, -11, ...
 /// with Jacobi symbol (D/n) = -1. Returns 0 if n is composite.
+/// n must not have any prime factor <= 17.
 ///
 int64_t findD(uint64_t n)
 {
-  for (int64_t D = 5; true; D = (D > 0) ? -(D + 2) : -(D - 2))
+  // (D/n) = (n/|D|) as D = 1 (mod 4). Hence for small |D| bit
+  // n % |D| of a constant tells whether (D/n) = -1. D = 9
+  // is skipped since (9/n) is never -1.
+  if ((0x0c >> (n % 5)) & 1)
+    return 5;
+  if ((0x68 >> (n % 7)) & 1)
+    return -7;
+  if ((0x5c4 >> (n % 11)) & 1)
+    return -11;
+  if ((0x9e4 >> (n % 13)) & 1)
+    return 13;
+  if ((0x6880 >> (n % 15)) & 1)
+    return -15;
+  if ((0x5ce8 >> (n % 17)) & 1)
+    return 17;
+
+  for (int64_t D = -19; true; D = (D > 0) ? -(D + 2) : -(D - 2))
   {
     int j = jacobi(D, n);
 
@@ -336,6 +353,8 @@ void removeComposites(Vector<uint64_t>& sieve,
                       uint64_t low,
                       uint64_t maxSievingPrime)
 {
+  // findD() requires candidates without prime factors <= 17
+  ASSERT(maxSievingPrime >= 17);
   // Smaller candidates have no prime factor, they are primes
   uint64_t maxSquare = maxSievingPrime * maxSievingPrime;
   uint64_t* words = sieve.data();
