@@ -97,20 +97,26 @@ struct Montgomery
     return (high < mnHigh) ? res + n : res;
   }
 
-  /// Convert a small integer into Montgomery form
-  uint64_t convert(int64_t x) const
+  /// Montgomery form of 1/x for a small x != 0,
+  /// returns 0 if x and n are not coprime.
+  uint64_t reciprocal(int64_t x) const
   {
-    uint64_t res = 0;
-    uint64_t power = one;
+    uint64_t q = (x < 0) ? -x : x;
+    uint64_t r = n % q;
 
-    for (uint64_t i = (x < 0) ? -x : x; i > 0; i >>= 1)
+    // (one + k * n) / q with k < q such that it is an integer
+    for (uint64_t k = 0; k < q; k++)
     {
-      if (i & 1)
-        res = add(res, power);
-      power = add(power, power);
+      uint64_t rem = one % q + k * r;
+
+      if (rem % q == 0)
+      {
+        uint64_t res = one / q + k * (n / q) + rem / q;
+        return (x < 0) ? n - res : res;
+      }
     }
 
-    return (x < 0) ? sub(0, res) : res;
+    return 0;
   }
 };
 
@@ -209,16 +215,18 @@ void strongTest(const Array<uint64_t, LANES>& n,
   }
 }
 
-/// Strong Lucas probable prime test with P = 1, Q = (1 - D) / 4
+/// Strong Lucas probable prime test with P = 1, Q = (1 - D) / 4.
+/// V_2k / Q^k of this sequence is V_k of the sequence with
+/// P = 1/Q - 2 and Q = 1, which is cheaper to compute.
 void strongLucasTest(const Array<uint64_t, LANES>& n,
                      Array<bool, LANES>& isPrp)
 {
   Montgomery m[LANES];
   uint64_t d[LANES];
   uint64_t s[LANES];
-  uint64_t Q[LANES];
-  uint64_t Qk[LANES];
-  // V_k and V_k+1 of the Lucas sequence
+  uint64_t P[LANES];
+  uint64_t two[LANES];
+  // V_k and V_k+1 of the Lucas sequence with Q = 1
   uint64_t v0[LANES];
   uint64_t v1[LANES];
   uint64_t allBits = 0;
@@ -227,43 +235,44 @@ void strongLucasTest(const Array<uint64_t, LANES>& n,
   {
     m[i].init(n[i]);
     int64_t D = findD(n[i]);
-    isPrp[i] = D != 0;
+    uint64_t invQ = (D != 0) ? m[i].reciprocal((1 - D) / 4) : 0;
+    isPrp[i] = invQ != 0;
     s[i] = trailingZeros(n[i] + 1);
     d[i] = (n[i] + 1) >> s[i];
-    Q[i] = m[i].convert((1 - D) / 4);
-    Qk[i] = m[i].one;
-    v0[i] = m[i].add(m[i].one, m[i].one);
-    v1[i] = m[i].one;
+    two[i] = m[i].add(m[i].one, m[i].one);
+    P[i] = m[i].sub(invQ, two[i]);
+    v0[i] = two[i];
+    v1[i] = P[i];
     allBits |= d[i];
   }
 
-  // Compute V_d, V_d+1 and Q^d
+  // Montgomery ladder: (v0, v1) = (V_k, V_k+1), k = 0..d
   for (int j = (int) ilog2(allBits); j >= 0; j--)
   {
     for (int i = 0; i < LANES; i++)
     {
       bool bit = (d[i] >> j) & 1;
       uint64_t x = bit ? v1[i] : v0[i];
-      uint64_t Qx = bit ? m[i].mul(Qk[i], Q[i]) : Qk[i];
-      uint64_t mixed = m[i].sub(m[i].mul(v0[i], v1[i]), Qk[i]);
-      uint64_t square = m[i].sub(m[i].mul(x, x), m[i].add(Qx, Qx));
+      uint64_t mixed = m[i].sub(m[i].mul(v0[i], v1[i]), P[i]);
+      uint64_t square = m[i].sub(m[i].mul(x, x), two[i]);
       v0[i] = bit ? mixed : square;
       v1[i] = bit ? square : mixed;
-      Qk[i] = m[i].mul(Qk[i], Qx);
     }
   }
 
-  // n passes if U_d = 0 or V_(d * 2^r) = 0 with r < s.
-  // U_d = 0 is equivalent to 2 * V_d+1 = V_d.
   for (int i = 0; i < LANES; i++)
   {
-    bool pass = m[i].add(v1[i], v1[i]) == v0[i];
+    // U_d = 0 or V_d = 0 of the sequence with P = 1
+    uint64_t minusTwo = m[i].sub(0, two[i]);
+    uint64_t minusP = m[i].sub(0, P[i]);
+    bool pass = (v0[i] == two[i] && v1[i] == P[i]) ||
+                (v0[i] == minusTwo && v1[i] == minusP);
 
-    for (uint64_t r = 0; r < s[i] && !pass; r++)
+    // V_(d * 2^r) = 0 with 0 < r < s
+    for (uint64_t r = 1; r < s[i] && !pass; r++)
     {
       pass = v0[i] == 0;
-      v0[i] = m[i].sub(m[i].mul(v0[i], v0[i]), m[i].add(Qk[i], Qk[i]));
-      Qk[i] = m[i].mul(Qk[i], Qk[i]);
+      v0[i] = m[i].sub(m[i].mul(v0[i], v0[i]), two[i]);
     }
 
     isPrp[i] = isPrp[i] && pass;
