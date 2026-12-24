@@ -51,7 +51,9 @@ namespace {
 
 /// GCC and Clang must treat the returned value as unknown, so
 /// that they can't use how it was computed to reorder or
-/// simplify later floating-point operations.
+/// simplify later floating-point operations. For such pitfalls
+/// see D. Monniaux, The pitfalls of verifying floating-point
+/// computations (2008): https://arxiv.org/abs/cs/0701192
 ///
 AVX2_HELPER __m256d opaque_x86_avx2(__m256d x)
 {
@@ -105,6 +107,11 @@ struct ModDouble_x86_avx2
   /// with signed residues of J. van der Hoeven and G. Lecerf,
   /// Implementing number theoretic transforms (2026):
   /// https://hal.science/hal-04841449
+  ///
+  /// Subtracting c before the only reduction is called delayed
+  /// reduction, see J.-G. Dumas, P. Giorgi and C. Pernet, Dense
+  /// linear algebra over word-size prime fields (2008):
+  /// https://arxiv.org/abs/cs/0601133
   ///
   /// Why this is correct: a rounded operation has a relative error
   /// of at most eps, which is 2^-53 when rounding to nearest and

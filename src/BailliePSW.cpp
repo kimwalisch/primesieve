@@ -465,11 +465,12 @@ struct Avx512Test
   {
     // Only use as many vectors as needed
     int vecs = (size + 7) / 8;
-    bool is52 = *std::max_element(n, n + vecs * 8) < (1ull << 52);
+    uint64_t maxN = *std::max_element(n, n + vecs * 8);
+    int radixBits = (maxN < (1ull << 52)) ? 52 : 104;
 
     SimdCandidates c;
-    uint64_t valid = initCandidates(c, n, vecs * 8, isBase2, is52 ? 52 : 104);
-    return valid & strongTests_x86_avx512(c, vecs, is52, isBase2);
+    uint64_t valid = initCandidates(c, n, vecs * 8, isBase2, radixBits);
+    return valid & strongTests_x86_avx512(c, vecs, maxN, isBase2);
   }
 };
 

@@ -5,6 +5,11 @@
 ///         to 4 vectors are interleaved. Numbers < 2^52 use a single
 ///         52-bit limb, larger numbers use two 52-bit limbs.
 ///
+///         Below 2^50, and even more below 2^48, the single limb
+///         ladders skip corrections and use residues >= n, see
+///         D. Harvey, Faster arithmetic for number-theoretic
+///         transforms (2012): https://arxiv.org/abs/1205.2926
+///
 ///         For arithmetic using IFMA see S. Gueron and V. Krasnov,
 ///         Accelerating big integer arithmetic using Intel IFMA
 ///         extensions (2016):
@@ -60,9 +65,14 @@ AVX512_HELPER __m512i inverse52_x86_avx512(__m512i n)
   return x;
 }
 
-/// Montgomery arithmetic modulo 8 odd n < 2^52, R = 2^52.
-/// Values are in [0, n). Uses the same reduction as
-/// Montgomery::mul() in BailliePSW.cpp.
+/// Montgomery arithmetic modulo 8 odd n < 2^52 / K^2, R = 2^52.
+/// The ladders use values in [0, K * n) with K = 1, 2 or 4. As
+/// R is much larger than n, a larger K saves corrections, see
+/// C. D. Walter (1999): https://doi.org/10.1049/el:19991230
+/// Uses the same reduction as Montgomery::mul() in
+/// BailliePSW.cpp.
+///
+template <int K>
 struct Montgomery52_x86_avx512
 {
   __m512i n;
@@ -74,15 +84,32 @@ struct Montgomery52_x86_avx512
     inverse = inverse52_x86_avx512(n);
   }
 
-  AVX512_HELPER __m512i mul(__m512i a, __m512i b) const
+  /// a * b / R mod n in (-n, n), for a, b in [0, K * n)
+  AVX512_HELPER __m512i mulSigned(__m512i a, __m512i b) const
   {
     __m512i zero = _mm512_setzero_si512();
     __m512i low = _mm512_madd52lo_epu64(zero, a, b);
     __m512i high = _mm512_madd52hi_epu64(zero, a, b);
     __m512i m = _mm512_madd52lo_epu64(zero, low, inverse);
     __m512i mnHigh = _mm512_madd52hi_epu64(zero, m, n);
-    __m512i res = _mm512_sub_epi64(high, mnHigh);
+    return _mm512_sub_epi64(high, mnHigh);
+  }
+
+  /// a * b / R mod n in [0, n)
+  AVX512_HELPER __m512i mul(__m512i a, __m512i b) const
+  {
+    __m512i res = mulSigned(a, b);
     return _mm512_min_epu64(res, _mm512_add_epi64(res, n));
+  }
+
+  /// Multiplication of the ladders, the result is in [0, n)
+  /// or, if K = 4, in (0, 2n) which is one instruction less
+  AVX512_HELPER __m512i mulLadder(__m512i a, __m512i b) const
+  {
+    if (K == 4)
+      return _mm512_add_epi64(mulSigned(a, b), n);
+    else
+      return mul(a, b);
   }
 
   /// a mod n for a in [0, 2n). If a < n then a - n wraps
@@ -92,6 +119,15 @@ struct Montgomery52_x86_avx512
   AVX512_HELPER __m512i reduce(__m512i a) const
   {
     return _mm512_min_epu64(a, _mm512_sub_epi64(a, n));
+  }
+
+  /// a mod n for a in [0, K * n)
+  AVX512_HELPER __m512i reduceLadder(__m512i a) const
+  {
+    if (K == 4)
+      a = _mm512_min_epu64(a, _mm512_sub_epi64(a, _mm512_add_epi64(n, n)));
+
+    return reduce(a);
   }
 
   AVX512_HELPER __m512i sub(__m512i a, __m512i b) const
@@ -237,14 +273,14 @@ AVX512_HELPER Uint104_x86_avx512 load104_x86_avx512(const uint64_t* x)
   return Uint104_x86_avx512::normalize(_mm512_load_si512(x), _mm512_setzero_si512());
 }
 
-/// Strong probable prime test to base 2 for n < 2^52
-template <int VECS>
+/// Strong probable prime test to base 2 for n < 2^52 / K^2
+template <int VECS, int K>
 #if defined(ENABLE_MULTIARCH_AVX512_IFMA)
   PRIMESIEVE_TARGET_ATTRIBUTE("avx512f,avx512ifma")
 #endif
 uint64_t strongTest52_x86_avx512(const primesieve::SimdCandidates& c)
 {
-  Montgomery52_x86_avx512 m[VECS];
+  Montgomery52_x86_avx512<K> m[VECS];
   __m512i x[VECS];
   __m512i d[VECS];
 
@@ -255,16 +291,19 @@ uint64_t strongTest52_x86_avx512(const primesieve::SimdCandidates& c)
     x[v] = _mm512_load_si512(&c.a[v * 8]);
   }
 
-  // x = 2^d in Montgomery form
+  // x = 2^d in Montgomery form, x is in [0, K * n)
   for (int j = (int) primesieve::ilog2(c.allBits); j >= 0; j--)
   {
     __m512i bit = set1_x86_avx512(1ull << j);
 
     for (int v = 0; v < VECS; v++)
     {
-      __m512i square = m[v].mul(x[v], x[v]);
+      __m512i square = m[v].mulLadder(x[v], x[v]);
       __mmask8 isOne = _mm512_test_epi64_mask(d[v], bit);
-      x[v] = m[v].reduce(_mm512_mask_add_epi64(square, isOne, square, square));
+      x[v] = _mm512_mask_add_epi64(square, isOne, square, square);
+
+      if (K == 1)
+        x[v] = m[v].reduce(x[v]);
     }
   }
 
@@ -275,6 +314,7 @@ uint64_t strongTest52_x86_avx512(const primesieve::SimdCandidates& c)
     __m512i one = _mm512_load_si512(&c.a[v * 8]);
     __m512i minusOne = _mm512_sub_epi64(m[v].n, one);
     __m512i s = _mm512_load_si512(&c.s[v * 8]);
+    x[v] = m[v].reduceLadder(x[v]);
     uint64_t pass = _mm512_cmpeq_epi64_mask(x[v], one) |
                     _mm512_cmpeq_epi64_mask(x[v], minusOne);
 
@@ -291,19 +331,22 @@ uint64_t strongTest52_x86_avx512(const primesieve::SimdCandidates& c)
   return result;
 }
 
-/// Strong Lucas probable prime test for n < 2^52
-template <int VECS>
+/// Strong Lucas probable prime test for n < 2^52 / K^2
+template <int VECS, int K>
 #if defined(ENABLE_MULTIARCH_AVX512_IFMA)
   PRIMESIEVE_TARGET_ATTRIBUTE("avx512f,avx512ifma")
 #endif
 uint64_t strongLucasTest52_x86_avx512(const primesieve::SimdCandidates& c)
 {
-  Montgomery52_x86_avx512 m[VECS];
+  Montgomery52_x86_avx512<K> m[VECS];
   __m512i d[VECS];
   __m512i two[VECS];
   __m512i P[VECS];
   __m512i v0[VECS];
   __m512i v1[VECS];
+  // n - 2 and n - P, or 2n - 2 and 2n - P if K = 4
+  __m512i negTwo[VECS];
+  __m512i negP[VECS];
 
   for (int v = 0; v < VECS; v++)
   {
@@ -313,9 +356,13 @@ uint64_t strongLucasTest52_x86_avx512(const primesieve::SimdCandidates& c)
     P[v] = _mm512_load_si512(&c.b[v * 8]);
     v0[v] = two[v];
     v1[v] = P[v];
+    __m512i offset = (K == 4) ? _mm512_add_epi64(m[v].n, m[v].n) : m[v].n;
+    negTwo[v] = _mm512_sub_epi64(offset, two[v]);
+    negP[v] = _mm512_sub_epi64(offset, P[v]);
   }
 
-  // Montgomery ladder: (v0, v1) = (V_k, V_k+1), k = 0..d
+  // Montgomery ladder: (v0, v1) = (V_k, V_k+1), k = 0..d.
+  // v0 and v1 are in [0, K * n).
   for (int j = (int) primesieve::ilog2(c.allBits); j >= 0; j--)
   {
     __m512i bit = set1_x86_avx512(1ull << j);
@@ -324,8 +371,15 @@ uint64_t strongLucasTest52_x86_avx512(const primesieve::SimdCandidates& c)
     {
       __mmask8 isOne = _mm512_test_epi64_mask(d[v], bit);
       __m512i x = _mm512_mask_blend_epi64(isOne, v0[v], v1[v]);
-      __m512i mixed = m[v].sub(m[v].mul(v0[v], v1[v]), P[v]);
-      __m512i square = m[v].sub(m[v].mul(x, x), two[v]);
+      __m512i mixed = _mm512_add_epi64(m[v].mulLadder(v0[v], v1[v]), negP[v]);
+      __m512i square = _mm512_add_epi64(m[v].mulLadder(x, x), negTwo[v]);
+
+      if (K == 1)
+      {
+        mixed = m[v].reduce(mixed);
+        square = m[v].reduce(square);
+      }
+
       v0[v] = _mm512_mask_blend_epi64(isOne, square, mixed);
       v1[v] = _mm512_mask_blend_epi64(isOne, mixed, square);
     }
@@ -339,6 +393,8 @@ uint64_t strongLucasTest52_x86_avx512(const primesieve::SimdCandidates& c)
     __m512i s = _mm512_load_si512(&c.s[v * 8]);
     __m512i minusTwo = m[v].sub(zero, two[v]);
     __m512i minusP = m[v].sub(zero, P[v]);
+    v0[v] = m[v].reduceLadder(v0[v]);
+    v1[v] = m[v].reduceLadder(v1[v]);
     uint64_t pass = (_mm512_cmpeq_epi64_mask(v0[v], two[v]) &
                      _mm512_cmpeq_epi64_mask(v1[v], P[v])) |
                     (_mm512_cmpeq_epi64_mask(v0[v], minusTwo) &
@@ -483,29 +539,48 @@ uint64_t strongLucasTest104_x86_avx512(const primesieve::SimdCandidates& c)
   return result;
 }
 
-template <int VECS>
-uint64_t strongTests_x86_avx512(const primesieve::SimdCandidates& c, bool is52, bool isBase2)
+template <int VECS, int K>
+uint64_t strongTests52_x86_avx512(const primesieve::SimdCandidates& c, bool isBase2)
 {
   if (isBase2)
-    return is52 ? strongTest52_x86_avx512<VECS>(c) : strongTest104_x86_avx512<VECS>(c);
+    return strongTest52_x86_avx512<VECS, K>(c);
   else
-    return is52 ? strongLucasTest52_x86_avx512<VECS>(c) : strongLucasTest104_x86_avx512<VECS>(c);
+    return strongLucasTest52_x86_avx512<VECS, K>(c);
+}
+
+template <int VECS>
+uint64_t strongTests_x86_avx512(const primesieve::SimdCandidates& c, uint64_t maxN, bool isBase2)
+{
+  // The 52-bit kernels require n < 2^52 / K^2
+  if (maxN < (1ull << 48))
+    return strongTests52_x86_avx512<VECS, 4>(c, isBase2);
+  if (maxN < (1ull << 50))
+    return strongTests52_x86_avx512<VECS, 2>(c, isBase2);
+  if (maxN < (1ull << 52))
+    return strongTests52_x86_avx512<VECS, 1>(c, isBase2);
+
+  if (isBase2)
+    return strongTest104_x86_avx512<VECS>(c);
+  else
+    return strongLucasTest104_x86_avx512<VECS>(c);
 }
 
 /// Test the candidates of the first vecs vectors of c, returns
-/// a bit mask of the candidates which pass the test.
+/// a bit mask of the candidates which pass the test. maxN is the
+/// largest of these candidates. c must have been initialized
+/// with R = 2^52 if maxN < 2^52, else with R = 2^104.
 ///
 inline uint64_t strongTests_x86_avx512(const primesieve::SimdCandidates& c,
                                        int vecs,
-                                       bool is52,
+                                       uint64_t maxN,
                                        bool isBase2)
 {
   switch (vecs)
   {
-    case 1: return strongTests_x86_avx512<1>(c, is52, isBase2);
-    case 2: return strongTests_x86_avx512<2>(c, is52, isBase2);
-    case 3: return strongTests_x86_avx512<3>(c, is52, isBase2);
-    default: return strongTests_x86_avx512<4>(c, is52, isBase2);
+    case 1: return strongTests_x86_avx512<1>(c, maxN, isBase2);
+    case 2: return strongTests_x86_avx512<2>(c, maxN, isBase2);
+    case 3: return strongTests_x86_avx512<3>(c, maxN, isBase2);
+    default: return strongTests_x86_avx512<4>(c, maxN, isBase2);
   }
 }
 

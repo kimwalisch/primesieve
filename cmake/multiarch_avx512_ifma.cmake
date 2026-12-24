@@ -29,7 +29,7 @@ check_cxx_source_compiles("
     {
         primesieve::SimdCandidates c = {};
         c.allBits = 1;
-        return (int) (primesieve::has_avx512_ifma() ? strongTests_x86_avx512(c, 1, true, true) : 0);
+        return (int) (primesieve::has_avx512_ifma() ? strongTests_x86_avx512(c, 1, c.n[0], true) : 0);
     }
 " PRIMESIEVE_MULTIARCH_AVX512_IFMA)
 
