@@ -7,6 +7,11 @@
 ///         vectors are interleaved. For larger numbers AVX2 is not
 ///         faster than the scalar code.
 ///
+///         Interleaving independent computations keeps the FMA units
+///         busy, see P. Fortin, A. Fleury, F. Lemaire and M. Monagan,
+///         High performance SIMD modular arithmetic for polynomial
+///         evaluation (2021): https://arxiv.org/abs/2004.11571
+///
 ///         The residues are in [-n, n] instead of [0, n). Such a
 ///         redundant representation is used e.g. by D. Harvey,
 ///         Faster arithmetic for number-theoretic transforms:
@@ -96,6 +101,11 @@ struct ModDouble_x86_avx2
   /// by 1/2 so that the remainder is in (-n, n) and the corrections
   /// of lines 7 and 8 are not needed.
   ///
+  /// Apart from the subtraction of c this is the mul_mod algorithm
+  /// with signed residues of J. van der Hoeven and G. Lecerf,
+  /// Implementing number theoretic transforms (2026):
+  /// https://hal.science/hal-04841449
+  ///
   /// Why this is correct: a rounded operation has a relative error
   /// of at most eps, which is 2^-53 when rounding to nearest and
   /// 2^-52 otherwise. Let t = (a * b - c) / n and let v be
@@ -128,6 +138,9 @@ struct ModDouble_x86_avx2
   /// Lanes with a = b (mod n), for |a - b| <= 2 * n. If a - b is
   /// k * n then diff * inverse is very close to k, hence q = k and
   /// r = 0. Otherwise diff - q * n != 0 for every integer q.
+  /// This reduction is the normalize algorithm of van der Hoeven
+  /// and Lecerf (2026), see mulSub().
+  ///
   AVX2_HELPER uint64_t congruentMask(__m256d a, __m256d b) const
   {
     __m256d diff = _mm256_sub_pd(a, b);

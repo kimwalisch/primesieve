@@ -14,6 +14,8 @@
 ///         multiplication using 512-bit advanced vector
 ///         instructions (2021):
 ///         https://doi.org/10.1007/s13389-021-00256-9
+///         For interleaving independent computations see P. Fortin
+///         et al. (2021): https://arxiv.org/abs/2004.11571
 ///
 /// Copyright (C) 2026 Kim Walisch, <kim.walisch@gmail.com>
 ///

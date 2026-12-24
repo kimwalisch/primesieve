@@ -72,7 +72,10 @@ using namespace primesieve;
 
 /// Number of candidates that are tested simultaneously. Each modular
 /// multiplication depends on the previous one, hence interleaving
-/// independent candidates makes use of the CPU's parallelism.
+/// independent candidates makes use of the CPU's parallelism. See
+/// P. Fortin et al., High performance SIMD modular arithmetic for
+/// polynomial evaluation (2021): https://arxiv.org/abs/2004.11571
+///
 constexpr int LANES = 4;
 
 /// High 64 bits of a * b
