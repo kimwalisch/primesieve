@@ -252,23 +252,25 @@ bool Erat::hasNextSegment() const
 }
 
 /// Sieving with all primes <= sqrt(stop) is inefficient if the
-/// sieving distance is tiny. In this case we sieve using fewer
-/// primes and test the remaining candidates using Baillie-PSW.
-/// SievingPrimes is never affected, as its distance is large.
+/// sieving distance is smaller than the number of these primes.
+/// In this case we sieve using fewer primes and test the
+/// remaining candidates using Baillie-PSW. This is only done
+/// for sqrt(stop) > BAILLIE_PSW_MAX_SIEVING_PRIME, below that
+/// sieving with all primes is faster. Hence SievingPrimes, whose
+/// stop is < 2^32, never uses Baillie-PSW.
 ///
 uint64_t Erat::getSievingLimit(uint64_t start, uint64_t stop)
 {
   uint64_t sqrtStop = isqrt(stop);
   uint64_t dist = stop - start;
+  uint64_t maxLimit = config::BAILLIE_PSW_MAX_SIEVING_PRIME;
 
-  if (dist >= (uint64_t) ((double) sqrtStop * config::FACTOR_BAILLIE_PSW))
+  if (sqrtStop <= maxLimit ||
+      dist >= (uint64_t) (primeCountUpper(sqrtStop) * config::FACTOR_BAILLIE_PSW))
     return sqrtStop;
 
   uint64_t minLimit = PreSieve::getMaxPrime();
-  uint64_t maxLimit = config::BAILLIE_PSW_MAX_SIEVING_PRIME;
-  uint64_t limit = inBetween(minLimit, dist, maxLimit);
-
-  return std::min(limit, sqrtStop);
+  return inBetween(minLimit, dist, maxLimit);
 }
 
 uint64_t Erat::byteRemainder(uint64_t n)

@@ -1,6 +1,7 @@
 Changes in version 13.1, 24/12/2026
 ===================================
 
+* config.hpp: Use Baillie-PSW for sieving distances < 0.45 pi(sqrt(stop)).
 * BailliePSW_x86_avx512.hpp: Skip corrections below 2^50, up to 15% faster test.
 * BailliePSW.cpp: Use a single 128-bit product, about 14% faster scalar test with Clang.
 * BailliePSW.cpp: Vectorize using AVX512 IFMA and AVX2, with runtime dispatch.
