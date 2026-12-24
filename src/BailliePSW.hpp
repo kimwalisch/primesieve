@@ -30,6 +30,8 @@ struct SimdCandidates
   // Base-2 test: a = 1, Lucas test: a = 2 and b = P
   alignas(64) uint64_t a[SIZE];
   alignas(64) uint64_t b[SIZE];
+  // SVE: n * inverse = 1 (mod 2^64)
+  alignas(64) uint64_t inverse[SIZE];
   // Bitwise OR of all d and maximum of all s
   uint64_t allBits;
   uint64_t maxS;

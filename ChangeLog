@@ -1,6 +1,9 @@
 Changes in version 13.1, 24/12/2026
 ===================================
 
+* BailliePSW_arm_sve.hpp: Use ARM SVE above 2^50, up to 1.85x faster test.
+* BailliePSW_arm_neon.hpp: Vectorize using ARM NEON, about 1.8x faster test below 2^50.
+* BailliePSW.cpp: Interleave 8 numbers on ARM64, up to 1.35x faster scalar test.
 * config.hpp: Use Baillie-PSW for sieving distances < 0.45 pi(sqrt(stop)).
 * BailliePSW_x86_avx512.hpp: Skip corrections below 2^50, up to 15% faster test.
 * BailliePSW.cpp: Use a single 128-bit product, about 14% faster scalar test with Clang.

@@ -66,9 +66,12 @@
 
 * **BailliePSW** removes the composites from a sieve array using the
   Baillie-PSW primality test, which is exact for numbers < 2^64. It tests
-  multiple candidates at once: the scalar code interleaves 4 candidates, and
-  the AVX512 IFMA and AVX2 kernels (```BailliePSW_x86_*.hpp```) test up to
-  32 candidates using SIMD.
+  multiple candidates at once: the scalar code interleaves 4 candidates (8 on
+  64-bit ARM), the AVX512 IFMA and AVX2 kernels (```BailliePSW_x86_*.hpp```)
+  test up to 32 candidates and the NEON kernel (```BailliePSW_arm_neon.hpp```)
+  tests 16 candidates using SIMD. On ARM CPUs with SVE, candidates ≥ 2^50 are
+  tested using SVE and scalar code (```BailliePSW_arm_sve.hpp```). The scalar
+  Montgomery arithmetic is in ```Montgomery.hpp```.
 
 * **SievingPrimes** is used to generate the sieving primes ≤ sqrt(stop),
   or fewer if the sieving distance is tiny.

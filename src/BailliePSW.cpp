@@ -7,8 +7,8 @@
 ///         using Jan Feitsma's table of base-2 pseudoprimes.
 ///
 ///         Multiple candidates are tested at once: using interleaved
-///         scalar code, or using AVX512 IFMA or AVX2 if the CPU
-///         supports these instruction sets.
+///         scalar code, or using AVX512 IFMA, AVX2, ARM NEON or ARM
+///         SVE if the CPU supports these instruction sets.
 ///
 ///         R. Baillie and S. Wagstaff, Lucas pseudoprimes (1980):
 ///         https://doi.org/10.2307/2006406
@@ -26,6 +26,7 @@
 ///
 
 #include "BailliePSW.hpp"
+#include "Montgomery.hpp"
 
 #include <primesieve/cpu_arch_macros.hpp>
 #include <primesieve/forward.hpp>
@@ -38,20 +39,15 @@
 #include <algorithm>
 #include <cstddef>
 
-#if !defined(__SIZEOF_INT128__) && \
-     defined(_MSC_VER) && \
-    (defined(_M_X64) || \
-     defined(_M_ARM64))
-  #include <intrin.h>
-  #define HAS_UMULH
-#endif
-
 #if defined(ENABLE_AVX512_IFMA)
   #include "BailliePSW_x86_avx512.hpp"
   #define BAILLIEPSW_DEFAULT_TEST Avx512Test
 #elif defined(ENABLE_AVX2_FMA)
   #include "BailliePSW_x86_avx2.hpp"
   #define BAILLIEPSW_DEFAULT_TEST Avx2Test
+#elif defined(ENABLE_ARM_NEON)
+  #include "BailliePSW_arm_neon.hpp"
+  #define BAILLIEPSW_DEFAULT_TEST NeonTest
 #else
   #define BAILLIEPSW_DEFAULT_TEST ScalarTest
 #endif
@@ -66,6 +62,13 @@
   #include "BailliePSW_x86_avx2.hpp"
 #endif
 
+#if defined(ENABLE_ARM_SVE)
+  #include "BailliePSW_arm_sve.hpp"
+#elif defined(ENABLE_MULTIARCH_ARM_SVE)
+  #include <primesieve/cpu_supports_arm_sve.hpp>
+  #include "BailliePSW_arm_sve.hpp"
+#endif
+
 namespace {
 
 using namespace primesieve;
@@ -75,106 +78,17 @@ using namespace primesieve;
 /// independent candidates makes use of the CPU's parallelism. See
 /// P. Fortin et al., High performance SIMD modular arithmetic for
 /// polynomial evaluation (2021): https://arxiv.org/abs/2004.11571
+/// The loops over the lanes are unrolled by hand. 64-bit ARM has
+/// many registers and uses 8 lanes, 1.1x to 1.35x faster than 4
+/// lanes on Neoverse V3.
 ///
-constexpr int LANES = 4;
-
-/// High 64 bits of a * b
-ALWAYS_INLINE uint64_t mulhi64(uint64_t a, uint64_t b)
-{
-#if defined(__SIZEOF_INT128__)
-  return (uint64_t) (((__uint128_t) a * b) >> 64);
-#elif defined(HAS_UMULH)
-  return __umulh(a, b);
+#if defined(__aarch64__)
+  #define BAILLIEPSW_LANES 8
 #else
-  uint64_t aLow = (uint32_t) a;
-  uint64_t bLow = (uint32_t) b;
-  uint64_t aHigh = a >> 32;
-  uint64_t bHigh = b >> 32;
-  uint64_t mid1 = aHigh * bLow + ((aLow * bLow) >> 32);
-  uint64_t mid2 = aLow * bHigh + (uint32_t) mid1;
-  return aHigh * bHigh + (mid1 >> 32) + (mid2 >> 32);
+  #define BAILLIEPSW_LANES 4
 #endif
-}
 
-/// Montgomery arithmetic modulo an odd n < 2^64, see
-/// P. L. Montgomery, Modular multiplication without trial
-/// division (1985):
-/// https://doi.org/10.1090/S0025-5718-1985-0777282-X
-///
-struct Montgomery
-{
-  uint64_t n;
-  uint64_t inverse;
-  uint64_t one;
-  uint64_t minusOne;
-
-  void init(uint64_t mod)
-  {
-    n = mod;
-    // n * inverse = 1 (mod 2^64), each Newton
-    // iteration doubles the number of correct bits.
-    // See J. Hurchalla: https://arxiv.org/abs/2204.04342
-    inverse = n;
-    for (int i = 0; i < 5; i++)
-      inverse *= 2 - n * inverse;
-    one = (0 - n) % n;
-    minusOne = n - one;
-  }
-
-  ALWAYS_INLINE uint64_t add(uint64_t a, uint64_t b) const
-  {
-    return (a >= n - b) ? a - (n - b) : a + b;
-  }
-
-  ALWAYS_INLINE uint64_t sub(uint64_t a, uint64_t b) const
-  {
-    return (a >= b) ? a - b : a - b + n;
-  }
-
-  /// The Montgomery reduction subtracts the high half of m * n,
-  /// hence there is no carry from the low halves. This is the
-  /// reduction of G. Seiler (2018), here with results in [0, n):
-  /// https://eprint.iacr.org/2018/039
-  ///
-  ALWAYS_INLINE uint64_t mul(uint64_t a, uint64_t b) const
-  {
-#if defined(__SIZEOF_INT128__)
-    // A single 128-bit product is faster than
-    // computing its two halves separately
-    __uint128_t ab = (__uint128_t) a * b;
-    uint64_t high = (uint64_t) (ab >> 64);
-    uint64_t m = (uint64_t) ab * inverse;
-#else
-    uint64_t high = mulhi64(a, b);
-    uint64_t m = a * b * inverse;
-#endif
-    uint64_t mnHigh = mulhi64(m, n);
-    uint64_t res = high - mnHigh;
-    return (high < mnHigh) ? res + n : res;
-  }
-
-  /// Montgomery form of 1/x for a small x != 0,
-  /// returns 0 if x and n are not coprime.
-  uint64_t reciprocal(int64_t x) const
-  {
-    uint64_t q = (x < 0) ? -x : x;
-    uint64_t r = n % q;
-
-    // (one + k * n) / q with k < q such that it is an integer
-    for (uint64_t k = 0; k < q; k++)
-    {
-      uint64_t rem = one % q + k * r;
-
-      if (rem % q == 0)
-      {
-        uint64_t res = one / q + k * (n / q) + rem / q;
-        return (x < 0) ? n - res : res;
-      }
-    }
-
-    return 0;
-  }
-};
+constexpr int LANES = BAILLIEPSW_LANES;
 
 /// Number of trailing 0 bits, x > 0
 ALWAYS_INLINE uint64_t trailingZeros(uint64_t x)
@@ -247,6 +161,32 @@ int64_t findD(uint64_t n)
   }
 }
 
+/// Step of the base-2 test: x = x^2 * 2^bit
+ALWAYS_INLINE void strongStep(const Montgomery& m,
+                              bool bit,
+                              uint64_t& x)
+{
+  uint64_t square = m.mul(x, x);
+  uint64_t twice = m.add(square, square);
+  x = bit ? twice : square;
+}
+
+/// Step of the Montgomery ladder, from (v0, v1) = (V_k, V_k+1)
+/// to (V_2k, V_2k+1) or, if bit is set, to (V_2k+1, V_2k+2)
+ALWAYS_INLINE void lucasStep(const Montgomery& m,
+                             bool bit,
+                             uint64_t P,
+                             uint64_t two,
+                             uint64_t& v0,
+                             uint64_t& v1)
+{
+  uint64_t x = bit ? v1 : v0;
+  uint64_t mixed = m.sub(m.mul(v0, v1), P);
+  uint64_t square = m.sub(m.mul(x, x), two);
+  v0 = bit ? mixed : square;
+  v1 = bit ? square : mixed;
+}
+
 /// Strong probable prime test to base 2 of LANES numbers,
 /// returns a bit mask of the numbers which pass.
 ///
@@ -270,12 +210,17 @@ uint64_t strongTest(const uint64_t* n)
   // x = 2^d, leading 0 bits of a shorter d keep x = 1
   for (int j = (int) ilog2(allBits); j >= 0; j--)
   {
-    for (int i = 0; i < LANES; i++)
-    {
-      uint64_t square = m[i].mul(x[i], x[i]);
-      uint64_t twice = m[i].add(square, square);
-      x[i] = ((d[i] >> j) & 1) ? twice : square;
-    }
+    strongStep(m[0], (d[0] >> j) & 1, x[0]);
+    strongStep(m[1], (d[1] >> j) & 1, x[1]);
+    strongStep(m[2], (d[2] >> j) & 1, x[2]);
+    strongStep(m[3], (d[3] >> j) & 1, x[3]);
+
+#if BAILLIEPSW_LANES == 8
+    strongStep(m[4], (d[4] >> j) & 1, x[4]);
+    strongStep(m[5], (d[5] >> j) & 1, x[5]);
+    strongStep(m[6], (d[6] >> j) & 1, x[6]);
+    strongStep(m[7], (d[7] >> j) & 1, x[7]);
+#endif
   }
 
   uint64_t result = 0;
@@ -335,15 +280,17 @@ uint64_t strongLucasTest(const uint64_t* n)
   // https://doi.org/10.1090/S0025-5718-1987-0866113-7
   for (int j = (int) ilog2(allBits); j >= 0; j--)
   {
-    for (int i = 0; i < LANES; i++)
-    {
-      bool bit = (d[i] >> j) & 1;
-      uint64_t x = bit ? v1[i] : v0[i];
-      uint64_t mixed = m[i].sub(m[i].mul(v0[i], v1[i]), P[i]);
-      uint64_t square = m[i].sub(m[i].mul(x, x), two[i]);
-      v0[i] = bit ? mixed : square;
-      v1[i] = bit ? square : mixed;
-    }
+    lucasStep(m[0], (d[0] >> j) & 1, P[0], two[0], v0[0], v1[0]);
+    lucasStep(m[1], (d[1] >> j) & 1, P[1], two[1], v0[1], v1[1]);
+    lucasStep(m[2], (d[2] >> j) & 1, P[2], two[2], v0[2], v1[2]);
+    lucasStep(m[3], (d[3] >> j) & 1, P[3], two[3], v0[3], v1[3]);
+
+#if BAILLIEPSW_LANES == 8
+    lucasStep(m[4], (d[4] >> j) & 1, P[4], two[4], v0[4], v1[4]);
+    lucasStep(m[5], (d[5] >> j) & 1, P[5], two[5], v0[5], v1[5]);
+    lucasStep(m[6], (d[6] >> j) & 1, P[6], two[6], v0[6], v1[6]);
+    lucasStep(m[7], (d[7] >> j) & 1, P[7], two[7], v0[7], v1[7]);
+#endif
   }
 
   uint64_t result = 0;
@@ -386,7 +333,8 @@ struct ScalarTest
 #if defined(ENABLE_AVX512_IFMA) || \
     defined(ENABLE_AVX2_FMA) || \
     defined(ENABLE_MULTIARCH_AVX512_IFMA) || \
-    defined(ENABLE_MULTIARCH_AVX2_FMA)
+    defined(ENABLE_MULTIARCH_AVX2_FMA) || \
+    defined(ENABLE_ARM_NEON)
 
 /// Scalar part of the SIMD tests. The kernel uses Montgomery
 /// arithmetic with R = 2^radixBits, radixBits = 0 means ordinary
@@ -412,6 +360,11 @@ uint64_t initCandidates(SimdCandidates& c,
 
     if (radixBits == 52)
       m.one = (1ull << 52) % n[i];
+    else if (radixBits == 64)
+    {
+      m.init(n[i]);
+      c.inverse[i] = m.inverse;
+    }
     else if (radixBits == 104)
     {
       // 2^104 = 2^64 * 2^40, m.one = 2^64 mod n
@@ -449,6 +402,22 @@ uint64_t initCandidates(SimdCandidates& c,
   c.maxS = maxS;
 
   return valid;
+}
+
+#endif
+
+#if defined(ENABLE_AVX2_FMA) || \
+    defined(ENABLE_MULTIARCH_AVX2_FMA) || \
+    defined(ENABLE_ARM_NEON)
+
+/// The SIMD kernels for n < 2^50 test batches with larger
+/// numbers using the scalar code
+uint64_t testScalar(const uint64_t* n, int size, bool isBase2)
+{
+  uint64_t result = 0;
+  for (int i = 0; i < size; i += ScalarTest::LANES)
+    result |= ScalarTest::test(&n[i], ScalarTest::LANES, isBase2) << i;
+  return result;
 }
 
 #endif
@@ -493,16 +462,58 @@ struct Avx2Test
     uint64_t limit = isRoundingToNearest_x86_avx2() ? 1ull << 50 : 1ull << 49;
 
     if (*std::max_element(n, n + vecs * 4) >= limit)
-    {
-      uint64_t result = 0;
-      for (int i = 0; i < size; i += ScalarTest::LANES)
-        result |= ScalarTest::test(&n[i], ScalarTest::LANES, isBase2) << i;
-      return result;
-    }
+      return testScalar(n, size, isBase2);
 
     SimdCandidates c;
     uint64_t valid = initCandidates(c, n, vecs * 4, isBase2, 0);
     return valid & strongTests_x86_avx2(c, vecs, isBase2);
+  }
+};
+
+#endif
+
+#if defined(ENABLE_ARM_NEON)
+
+/// 16 candidates < 2^50 are tested at once using NEON
+struct NeonTest
+{
+  static constexpr int LANES = 16;
+
+  static uint64_t test(const uint64_t* n, int size, bool isBase2)
+  {
+    // Like AVX2, NEON requires n < 2^50 and if the CPU
+    // does not round to nearest it requires n < 2^49
+    uint64_t limit = isRoundingToNearest_arm_neon() ? 1ull << 50 : 1ull << 49;
+
+    if (*std::max_element(n, n + LANES) >= limit)
+      return testScalar(n, size, isBase2);
+
+    SimdCandidates c;
+    uint64_t valid = initCandidates(c, n, LANES, isBase2, 0);
+
+    if (isBase2)
+      return valid & strongTest_arm_neon(c);
+    else
+      return valid & strongLucasTest_arm_neon(c);
+  }
+};
+
+#endif
+
+#if defined(ENABLE_ARM_SVE) || \
+    defined(ENABLE_MULTIARCH_ARM_SVE)
+
+/// 18 candidates are tested at once using SVE and scalar code
+struct SveTest
+{
+  static constexpr int LANES = SVE_TEST_LANES;
+
+  static uint64_t test(const uint64_t* n, int /* size */, bool isBase2)
+  {
+    SimdCandidates c;
+    uint64_t valid = initCandidates(c, n, LANES, isBase2, 64);
+    uint64_t maxN = *std::max_element(n, n + LANES);
+    return valid & strongTests_arm_sve(c, maxN, isBase2);
   }
 };
 
@@ -614,6 +625,24 @@ void removeComposites(Vector<uint64_t>& sieve,
   if (cpu_supports_avx2_fma)
   {
     testCandidates<Avx2Test>(sieve, low, maxSievingPrime);
+    return;
+  }
+#endif
+
+  // NEON tests n < 2^50, on Neoverse V3 it is slightly faster than
+  // SVE there. Larger n are tested using SVE, which is 1.25x to 1.9x
+  // faster than the scalar code that NeonTest uses for them.
+#if defined(ENABLE_ARM_SVE)
+  if (low >= (1ull << 50))
+  {
+    testCandidates<SveTest>(sieve, low, maxSievingPrime);
+    return;
+  }
+#elif defined(ENABLE_MULTIARCH_ARM_SVE)
+  if (low >= (1ull << 50) &&
+      cpu_supports_sve)
+  {
+    testCandidates<SveTest>(sieve, low, maxSievingPrime);
     return;
   }
 #endif

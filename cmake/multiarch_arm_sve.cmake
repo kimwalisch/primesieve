@@ -9,16 +9,18 @@ include(CMakePushCheckState)
 cmake_push_check_state()
 set(CMAKE_REQUIRED_INCLUDES
     "${PROJECT_SOURCE_DIR}"
-    "${PROJECT_SOURCE_DIR}/include")
+    "${PROJECT_SOURCE_DIR}/include"
+    "${PROJECT_SOURCE_DIR}/src")
 
 check_cxx_source_compiles("
+    #define ENABLE_MULTIARCH_ARM_SVE
     #include <primesieve/cpu_arch_macros.hpp>
 
     // Runtime dispatch for ARM SVE is not needed
     // if the user compiles with -march=armv8-a+sve.
     // Runtime dispatch generally causes a minor overhead,
     // hence we disable it if it is not needed.
-    #if defined(ENABLE_ARM_SVE)
+    #if !defined(ENABLE_MULTIARCH_ARM_SVE)
       Error: ARM SVE multiarch not needed!
     #endif
 
@@ -33,6 +35,7 @@ check_cxx_source_compiles("
 
     #include <include/primesieve/macros.hpp>
     #include <src/arch/arm/sve.cpp>
+    #include <src/BailliePSW_arm_sve.hpp>
     #include <arm_sve.h>
     #include <stdint.h>
     #include <cstddef>
@@ -80,7 +83,14 @@ check_cxx_source_compiles("
         else
             presieve1_default(&PreSieveTable1[0], &PreSieveTable2[0], &PreSieveTable3[0], &PreSieveTable4[0], &sieve[0], 10);
 
-        return (sieve[0] == 0) ? 0 : 1;
+        primesieve::SimdCandidates c = {};
+        c.allBits = 1;
+        uint64_t isPrp = 0;
+
+        if (primesieve::has_arm_sve())
+            isPrp = strongTests_arm_sve(c, 1, true);
+
+        return (sieve[0] == 0 && isPrp == 0) ? 0 : 1;
     }
 " PRIMESIEVE_MULTIARCH_ARM_SVE)
 
