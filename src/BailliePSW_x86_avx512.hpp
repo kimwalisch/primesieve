@@ -49,7 +49,9 @@ AVX512_HELPER __m512i set1_x86_avx512(uint64_t x)
   return _mm512_set1_epi64((long long) x);
 }
 
-/// 1/n mod 2^52 for 8 odd n, using Newton iterations
+/// 1/n mod 2^52 for 8 odd n, using Newton iterations,
+/// see J. Hurchalla: https://arxiv.org/abs/2204.04342
+///
 AVX512_HELPER __m512i inverse52_x86_avx512(__m512i n)
 {
   __m512i zero = _mm512_setzero_si512();
@@ -362,7 +364,8 @@ uint64_t strongLucasTest52_x86_avx512(const primesieve::SimdCandidates& c)
   }
 
   // Montgomery ladder: (v0, v1) = (V_k, V_k+1), k = 0..d.
-  // v0 and v1 are in [0, K * n).
+  // v0 and v1 are in [0, K * n). P. L. Montgomery (1987):
+  // https://doi.org/10.1090/S0025-5718-1987-0866113-7
   for (int j = (int) primesieve::ilog2(c.allBits); j >= 0; j--)
   {
     __m512i bit = set1_x86_avx512(1ull << j);
