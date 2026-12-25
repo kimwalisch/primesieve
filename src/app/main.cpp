@@ -35,6 +35,7 @@
 #include <exception>
 #include <iostream>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include <string>
 
@@ -171,7 +172,10 @@ void nthPrime(const CmdOptions& opts)
     throw primesieve_error("missing n number");
 
   INDETERMINATE ParallelSieve ps;
-  int64_t n = opts.numbers[0];
+  const uint64_t n = opts.numbers[0];
+  if (n > std::numeric_limits<int64_t>::max())
+    throw primesieve_error("nth-prime index exceeds the signed 64-bit range");
+
   uint64_t start = 0;
 
   if (opts.numbers.size() > 1)
@@ -185,12 +189,14 @@ void nthPrime(const CmdOptions& opts)
 
   uint64_t nthPrime = 0;
   ps.setStart(start);
-  ps.setStop(start + std::abs(n * 20));
+  // Estimate the interval for printSettings() before nthPrime() checks n.
+  const uint64_t maxStop = std::numeric_limits<uint64_t>::max();
+  ps.setStop(n > (maxStop - start) / 20 ? maxStop : start + n * 20);
 
   if (!opts.quiet)
     printSettings(ps);
 
-  nthPrime = ps.nthPrime(n, start);
+  nthPrime = ps.nthPrime(static_cast<int64_t>(n), start);
 
   if (opts.time)
     printSeconds(ps.getSeconds());
