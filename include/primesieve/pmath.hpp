@@ -265,6 +265,15 @@ inline uint64_t saturatingSub(uint64_t x, uint64_t y)
     return 0;
 }
 
+/// Returns 2^64-1 if (x * y) > 2^64-1
+inline uint64_t saturatingMul(uint64_t x, uint64_t y)
+{
+  if (y != 0 && x > std::numeric_limits<uint64_t>::max() / y)
+    return std::numeric_limits<uint64_t>::max();
+  else
+    return x * y;
+}
+
 /// primeCountUpper(x) >= pi(x).
 /// In order to prevent having to resize vectors with prime numbers
 /// (which would incur additional overhead) it is important that

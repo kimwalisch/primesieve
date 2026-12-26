@@ -28,6 +28,7 @@
 #include <RiemannR.hpp>
 #include <primesieve/cpu_arch_macros.hpp>
 #include <primesieve/macros.hpp>
+#include <primesieve/pmath.hpp>
 #include <primesieve/primesieve_error.hpp>
 #include <primesieve/Vector.hpp>
 
@@ -88,6 +89,8 @@ using primesieve::Array;
 using primesieve::ParallelSieve;
 using primesieve::primesieve_error;
 using primesieve::PRINT_STATUS;
+using primesieve::saturatingAdd;
+using primesieve::saturatingMul;
 
 namespace {
 
@@ -171,8 +174,13 @@ void nthPrime(const CmdOptions& opts)
     throw primesieve_error("missing n number");
 
   INDETERMINATE ParallelSieve ps;
-  int64_t n = opts.numbers[0];
+  uint64_t n = opts.numbers[0];
   uint64_t start = 0;
+
+  // n >= 2^63 would wrap to a negative n,
+  // which makes nthPrime() search backwards.
+  if (n >= 1ull << 63)
+    throw primesieve_error("n must be < 2^63");
 
   if (opts.numbers.size() > 1)
     start = opts.numbers[1];
@@ -185,12 +193,12 @@ void nthPrime(const CmdOptions& opts)
 
   uint64_t nthPrime = 0;
   ps.setStart(start);
-  ps.setStop(start + std::abs(n * 20));
+  ps.setStop(saturatingAdd(start, saturatingMul(n, 20)));
 
   if (!opts.quiet)
     printSettings(ps);
 
-  nthPrime = ps.nthPrime(n, start);
+  nthPrime = ps.nthPrime((int64_t) n, start);
 
   if (opts.time)
     printSeconds(ps.getSeconds());
