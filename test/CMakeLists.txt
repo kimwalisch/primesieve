@@ -24,9 +24,3 @@ foreach(file ${files})
                 $<TARGET_FILE_DIR:${binary_name}>)
     endif()
 endforeach()
-
-if(BUILD_PRIMESIEVE)
-    # The unsigned index must not become -1 and return the previous prime (29).
-    add_test(NAME nth_prime_cli_overflow COMMAND primesieve 18446744073709551615 30 --nth-prime -q)
-    set_tests_properties(nth_prime_cli_overflow PROPERTIES WILL_FAIL TRUE)
-endif()

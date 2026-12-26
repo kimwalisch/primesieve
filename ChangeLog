@@ -1,7 +1,7 @@
-Changes in version 13.1, 25/12/2026
+Changes in version 13.1, 26/12/2026
 ===================================
 
-* main.cpp: Prevent large --nth-prime indices from wrapping to negative values.
+* main.cpp, pmath.hpp: Fix --nth-prime integer overflow for large n #207.
 * pmath.hpp: Rename checkedAdd() and checkedSub() to saturatingAdd() and saturatingSub().
 * RiemannR.cpp: Improve RiemannR(x) accuracy and speed using primecount's new implementation.
 * CmdOptions.cpp: Fix --dist integer overflow if START + DIST >= 2^64 #205.
